@@ -12,6 +12,7 @@ import hu.bodiadam.rpg.runtime.ActorRuntimeState;
 import hu.bodiadam.rpg.runtime.GameState;
 
 import java.util.*;
+import java.util.random.RandomGenerator;
 
 import hu.bodiadam.rpg.runtime.ItemRuntimeState;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,7 +24,14 @@ class ActionExecutorTest {
 
     private final ExpressionEvaluator expressionEvaluator = new ExpressionEvaluator();
 
-    private final ActionExecutor executor = new ActionExecutor(expressionEvaluator);
+    private final RandomGenerator randomGenerator = new RandomGenerator() {
+        @Override
+        public long nextLong() {
+            throw new AssertionError("no actions should use randomness yet");
+        }
+    };
+
+    private final ActionExecutor executor = new ActionExecutor(expressionEvaluator, randomGenerator);
 
     private final Map<String, Object> ruleParameters = Map.of(
             "amount", 3,
@@ -113,9 +121,9 @@ class ActionExecutorTest {
                 Optional.of(new LiteralExpression(4)),
                 "GoldCoin");
 
-        var result = executor.execute(
-                action, definition, initialState, ruleParameters);
+        var executionResult = executor.execute(action, definition, initialState, ruleParameters);
 
+        var result = executionResult.state();
         assertInventoryTransition(
                 initialState,
                 result,
@@ -133,13 +141,10 @@ class ActionExecutorTest {
         var parameters = new HashMap<String, Object>(ruleParameters);
         var originalParameters = new HashMap<>(parameters);
 
-        var result = executor.execute(
-                action, definition, state, parameters);
+        var executionResult = executor.execute(action, definition, state, parameters);
 
-        assertInventoryTransition(
-                state,
-                result,
-                Map.of("GoldCoin", 9, "Knife", 1));
+        var result = executionResult.state();
+        assertInventoryTransition(state, result, Map.of("GoldCoin", 9, "Knife", 1));
 
         assertEquals(originalParameters, parameters);
         assertOriginalStateUnchanged();
@@ -349,12 +354,13 @@ class ActionExecutorTest {
             };
 
             for (var action : actions) {
-                var result = executor.execute(
+                var executionResult = executor.execute(
                         action,
                         definition,
                         initialState,
                         ruleParameters);
 
+                var result = executionResult.state();
                 assertAll(
                         () -> assertNotSame(initialState, result),
                         () -> assertEquals(
@@ -384,15 +390,24 @@ class ActionExecutorTest {
     void giveWithoutAmountAddsOne() {
         var original = state(Map.of());
 
-        var result = execute(
+        var result = executor.execute(
                 new GiveAction(Optional.empty(), "Knife"),
-                original);
+                definition,
+                original,
+                ruleParameters);
 
-        assertNotSame(original, result);
-        assertEquals(Map.of("Knife", 1), result.inventory());
+        assertNotSame(original, result.state());
+
+        assertEquals(
+                Map.of("Knife", 1),
+                result.state().inventory());
+
+        assertTrue(result.outputs().isEmpty());
         assertTrue(original.inventory().isEmpty());
 
-        assertNonInventoryStateUnchanged(original, result);
+        assertNonInventoryStateUnchanged(
+                original,
+                result.state());
     }
 
     @Test
@@ -404,12 +419,13 @@ class ActionExecutorTest {
 
         var parametersBefore = new LinkedHashMap<>(parameters);
 
-        var result = executor.execute(
+        var executionResult = executor.execute(
                 new ConsumeAction(reference("hp"), "GoldCoin"),
                 definition,
                 original,
                 parameters);
 
+        var result = executionResult.state();
         assertEquals(Map.of("GoldCoin", 4), result.inventory());
         assertEquals(Map.of("GoldCoin", 6), original.inventory());
         assertEquals(parametersBefore, parameters);
@@ -1033,8 +1049,9 @@ class ActionExecutorTest {
     }
 
     private GameState execute(GameAction action) {
-        return executor.execute(
-                action, definition, state, ruleParameters);
+        var result = executor.execute(action, definition, state, ruleParameters);
+        assertTrue(result.outputs().isEmpty());
+        return result.state();
     }
 
     private ReferenceExpression reference(String name) {
@@ -1077,8 +1094,9 @@ class ActionExecutorTest {
     }
 
     private GameState execute(GameAction action, GameState initialState) {
-        return executor.execute(
-                action, definition, initialState, ruleParameters);
+        var result = executor.execute(action, definition, initialState, ruleParameters);
+        assertTrue(result.outputs().isEmpty());
+        return result.state();
     }
 
     private GiveAction give(Expression amount, String target) {
@@ -1300,21 +1318,19 @@ class ActionExecutorTest {
                 new DivideAction(target, operand));
     }
 
-    private GameState executeNumeric(
-            GameAction action,
-            GameState original) {
+    private GameState executeNumeric(GameAction action, GameState original) {
 
         var parameters = new LinkedHashMap<String, Object>();
         parameters.put("amount", 3);
 
         var parametersBefore = new LinkedHashMap<>(parameters);
 
-        var result = executor.execute(
-                action, numericDefinition, original, parameters);
+        var result = executor.execute(action, numericDefinition, original, parameters);
 
         assertEquals(parametersBefore, parameters);
+        assertTrue(result.outputs().isEmpty());
 
-        return result;
+        return result.state();
     }
 
     private GameState numericCopy(GameState original) {

@@ -12,8 +12,11 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.random.RandomGenerator;
 
 @Component
 @RequiredArgsConstructor
@@ -22,7 +25,10 @@ public class ActionExecutor {
     @NonNull
     private final ExpressionEvaluator expressionEvaluator;
 
-    public GameState execute(
+    @NonNull
+    private final RandomGenerator randomGenerator;
+
+    public ActionExecutionResult execute(
             GameAction action,
             GameDefinition definition,
             GameState state,
@@ -76,13 +82,15 @@ public class ActionExecutor {
             var inventory = new LinkedHashMap<>(state.inventory());
             inventory.put(targetName, newCount);
 
-            return new GameState(
+            var newState = new GameState(
                     state.currentSceneName(),
                     state.variables(),
                     inventory,
                     state.itemStates(),
                     state.actorStates(),
                     state.finished());
+
+            return new ActionExecutionResult(newState, List.of());
         }
 
         if (action instanceof ConsumeAction consume) {
@@ -117,13 +125,15 @@ public class ActionExecutor {
                 inventory.put(targetName, remainingCount);
             }
 
-            return new GameState(
+            var newState = new GameState(
                     state.currentSceneName(),
                     state.variables(),
                     inventory,
                     state.itemStates(),
                     state.actorStates(),
                     state.finished());
+
+            return new ActionExecutionResult(newState, List.of());
         }
 
         if (action instanceof AddAction add) {
@@ -141,7 +151,7 @@ public class ActionExecutor {
                 throw error;
             }
 
-            return writeTargetValue(target, newValue, state);
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
         }
 
         if (action instanceof SubtractAction subtract) {
@@ -161,7 +171,7 @@ public class ActionExecutor {
                 throw error;
             }
 
-            return writeTargetValue(target, newValue, state);
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
         }
 
         if (action instanceof MultiplyAction multiply) {
@@ -181,7 +191,7 @@ public class ActionExecutor {
                 throw error;
             }
 
-            return writeTargetValue(target, newValue, state);
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
         }
 
         if (action instanceof DivideAction divide) {
@@ -200,7 +210,59 @@ public class ActionExecutor {
 
             int newValue = target.currentValue() / divisor;
 
-            return writeTargetValue(target, newValue, state);
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
+        }
+
+        if (action instanceof NarrateAction narrate) {
+            if (narrate.text() == null) {
+                throw new IllegalArgumentException("NarrateAction text must not be null");
+            }
+
+            return new ActionExecutionResult(state, List.of(narrate.text()));
+        }
+
+        if (action instanceof SaysAction says) {
+            if (says.actorName() == null || says.actorName().isBlank()) {
+                throw new IllegalArgumentException("SaysAction actorName must not be null or blank");
+            }
+            if (says.text() == null) {
+                throw new IllegalArgumentException("SaysAction text must not be null");
+            }
+
+            return new ActionExecutionResult(state, List.of(says.actorName() + ": " + says.text()));
+        }
+
+        if (action instanceof RandomAction random) {
+            int chance = random.chance();
+
+            if (chance < 0 || chance > 100) {
+                throw new IllegalArgumentException("RandomAction chance must be between 0 and 100: " + chance);
+            }
+
+            if (chance == 0) {
+                return new ActionExecutionResult(state, List.of());
+            }
+
+            if (chance < 100) {
+                int roll = randomGenerator.nextInt(100);
+
+                if (roll >= chance) {
+                    return new ActionExecutionResult(state, List.of());
+                }
+            }
+
+            GameState currentState = state;
+            var outputs = new ArrayList<String>();
+
+            for (GameAction nestedAction : random.actions()) {
+                var result = execute(nestedAction, definition, currentState, ruleParameters);
+
+                currentState = result.state();
+                outputs.addAll(result.outputs());
+            }
+
+            return new ActionExecutionResult(currentState, outputs);
+
         }
 
         throw new IllegalArgumentException("Unsupported action type: " + action.getClass().getSimpleName());
