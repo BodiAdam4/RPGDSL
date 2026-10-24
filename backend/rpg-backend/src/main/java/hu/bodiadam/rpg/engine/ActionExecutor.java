@@ -5,6 +5,7 @@ import hu.bodiadam.rpg.dsl.model.action.*;
 import hu.bodiadam.rpg.dsl.model.definition.ItemDefinition;
 import hu.bodiadam.rpg.dsl.model.expression.Expression;
 import hu.bodiadam.rpg.dsl.model.expression.ReferenceExpression;
+import hu.bodiadam.rpg.dsl.model.intent.RuleDefinition;
 import hu.bodiadam.rpg.runtime.ActorRuntimeState;
 import hu.bodiadam.rpg.runtime.GameState;
 import hu.bodiadam.rpg.runtime.ItemRuntimeState;
@@ -12,10 +13,7 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.random.RandomGenerator;
 
 @Component
@@ -26,7 +24,12 @@ public class ActionExecutor {
     private final ExpressionEvaluator expressionEvaluator;
 
     @NonNull
+    private final ConditionEvaluator conditionEvaluator;
+
+    @NonNull
     private final RandomGenerator randomGenerator;
+
+    private static final int MAX_RULE_CALL_DEPTH = 32;
 
     public ActionExecutionResult execute(
             GameAction action,
@@ -47,225 +50,12 @@ public class ActionExecutor {
             throw new IllegalArgumentException("ruleParameters must not be null");
         }
 
-        if (action instanceof GiveAction give) {
-            String targetName = give.targetName();
-
-            var itemDefinition = resolveInventoryTarget(targetName, definition, state);
-
-            int amount = 1;
-
-            if (give.amount().isPresent()) {
-                amount = resolvePositiveAmount(give.amount().get(), definition, state, ruleParameters, "GiveAction", targetName);
-            }
-
-            int currentCount = state.inventory().getOrDefault(targetName, 0);
-
-            if (!itemDefinition.stackable()) {
-                if (amount != 1) {
-                    throw new IllegalArgumentException("GiveAction amount must be 1 for non-stackable item: " + targetName);
-                }
-
-                if (currentCount > 0) {
-                    throw new IllegalArgumentException("GiveAction non-stackable item is already owned: " + targetName);
-                }
-            }
-
-            int newCount;
-            try {
-                newCount = Math.addExact(currentCount, amount);
-            } catch (ArithmeticException exception) {
-                var error = new ArithmeticException("GiveAction inventory count overflow for " + targetName + ": " + currentCount + " + " + amount);
-                error.initCause(exception);
-                throw error;
-            }
-
-            var inventory = new LinkedHashMap<>(state.inventory());
-            inventory.put(targetName, newCount);
-
-            var newState = new GameState(
-                    state.currentSceneName(),
-                    state.variables(),
-                    inventory,
-                    state.itemStates(),
-                    state.actorStates(),
-                    state.finished());
-
-            return new ActionExecutionResult(newState, List.of());
-        }
-
-        if (action instanceof ConsumeAction consume) {
-            String targetName = consume.targetName();
-
-            resolveInventoryTarget(targetName, definition, state);
-
-            int amount = resolvePositiveAmount(
-                    consume.amount(),
-                    definition,
-                    state,
-                    ruleParameters,
-                    "ConsumeAction",
-                    targetName);
-
-            int currentCount = state.inventory().getOrDefault(targetName, 0);
-
-            if (amount > currentCount) {
-                throw new IllegalArgumentException(
-                        "ConsumeAction insufficient inventory for " + targetName
-                                + ": requested " + amount
-                                + ", available " + currentCount);
-            }
-
-            int remainingCount = currentCount - amount;
-
-            var inventory = new LinkedHashMap<>(state.inventory());
-
-            if (remainingCount == 0) {
-                inventory.remove(targetName);
-            } else {
-                inventory.put(targetName, remainingCount);
-            }
-
-            var newState = new GameState(
-                    state.currentSceneName(),
-                    state.variables(),
-                    inventory,
-                    state.itemStates(),
-                    state.actorStates(),
-                    state.finished());
-
-            return new ActionExecutionResult(newState, List.of());
-        }
-
-        if (action instanceof AddAction add) {
-            var target = resolveWritableTarget(add.target(), state, ruleParameters);
-
-            int operand = resolveIntegerOperand(add.value(), definition, state, ruleParameters, "AddAction");
-
-            int newValue;
-            try {
-                newValue = Math.addExact(target.currentValue(), operand);
-            } catch (ArithmeticException exception) {
-                String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
-                var error = new ArithmeticException("AddAction integer overflow for " + targetName);
-                error.initCause(exception);
-                throw error;
-            }
-
-            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
-        }
-
-        if (action instanceof SubtractAction subtract) {
-            var target = resolveWritableTarget(subtract.target(), state, ruleParameters);
-
-            int operand = resolveIntegerOperand(subtract.value(), definition, state, ruleParameters, "SubtractAction");
-
-            int newValue;
-            try {
-                newValue = Math.subtractExact(target.currentValue(), operand);
-            } catch (ArithmeticException exception) {
-                String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
-
-                var error = new ArithmeticException("SubtractAction integer overflow for " + targetName);
-
-                error.initCause(exception);
-                throw error;
-            }
-
-            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
-        }
-
-        if (action instanceof MultiplyAction multiply) {
-            var target = resolveWritableTarget(multiply.target(), state, ruleParameters);
-
-            int operand = resolveIntegerOperand(multiply.factor(), definition, state, ruleParameters, "MultiplyAction");
-
-            int newValue;
-            try {
-                newValue = Math.multiplyExact(target.currentValue(), operand);
-            } catch (ArithmeticException exception) {
-                String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
-
-                var error = new ArithmeticException("MultiplyAction integer overflow for " + targetName);
-
-                error.initCause(exception);
-                throw error;
-            }
-
-            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
-        }
-
-        if (action instanceof DivideAction divide) {
-            var target = resolveWritableTarget(divide.target(), state, ruleParameters);
-
-            int divisor = resolveIntegerOperand(divide.divisor(), definition, state, ruleParameters, "DivideAction");
-            String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
-
-            if (divisor == 0) {
-                throw new ArithmeticException("DivideAction division by zero for " + targetName);
-            }
-
-            if (target.currentValue() == Integer.MIN_VALUE && divisor == -1) {
-                throw new ArithmeticException("DivideAction integer overflow for " + targetName);
-            }
-
-            int newValue = target.currentValue() / divisor;
-
-            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
-        }
-
-        if (action instanceof NarrateAction narrate) {
-            if (narrate.text() == null) {
-                throw new IllegalArgumentException("NarrateAction text must not be null");
-            }
-
-            return new ActionExecutionResult(state, List.of(narrate.text()));
-        }
-
-        if (action instanceof SaysAction says) {
-            if (says.actorName() == null || says.actorName().isBlank()) {
-                throw new IllegalArgumentException("SaysAction actorName must not be null or blank");
-            }
-            if (says.text() == null) {
-                throw new IllegalArgumentException("SaysAction text must not be null");
-            }
-
-            return new ActionExecutionResult(state, List.of(says.actorName() + ": " + says.text()));
-        }
-
-        if (action instanceof RandomAction random) {
-            int chance = random.chance();
-
-            if (chance < 0 || chance > 100) {
-                throw new IllegalArgumentException("RandomAction chance must be between 0 and 100: " + chance);
-            }
-
-            if (chance == 0) {
-                return new ActionExecutionResult(state, List.of());
-            }
-
-            if (chance < 100) {
-                int roll = randomGenerator.nextInt(100);
-
-                if (roll >= chance) {
-                    return new ActionExecutionResult(state, List.of());
-                }
-            }
-
-            GameState currentState = state;
-            var outputs = new ArrayList<String>();
-
-            for (GameAction nestedAction : random.actions()) {
-                var result = execute(nestedAction, definition, currentState, ruleParameters);
-
-                currentState = result.state();
-                outputs.addAll(result.outputs());
-            }
-
-            return new ActionExecutionResult(currentState, outputs);
-
-        }
-
-        throw new IllegalArgumentException("Unsupported action type: " + action.getClass().getSimpleName());
+        return executeInternal(
+                action,
+                definition,
+                state,
+                ruleParameters,
+                new LinkedHashSet<>());
     }
 
 
@@ -516,5 +306,356 @@ public class ActionExecutor {
         }
 
         return integerValue;
+    }
+
+    private RuleDefinition resolveRule(String ruleName, GameDefinition definition) {
+
+        if (ruleName == null || ruleName.isBlank()) {
+            throw new IllegalArgumentException("Rule name must not be null or blank");
+        }
+
+        var matches = definition.rules().stream()
+                .filter(rule -> ruleName.equals(rule.name()))
+                .toList();
+
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Unknown rule: " + ruleName);
+        }
+
+        if (matches.size() > 1) {
+            throw new IllegalArgumentException("Ambiguous rule: " + ruleName);
+        }
+
+        return matches.get(0);
+    }
+
+    private ActionExecutionResult executeInternal(
+            GameAction action,
+            GameDefinition definition,
+            GameState state,
+            Map<String, Object> ruleParameters,
+            Set<String> callPath) {
+
+
+
+        if (action instanceof GiveAction give) {
+            String targetName = give.targetName();
+
+            var itemDefinition = resolveInventoryTarget(targetName, definition, state);
+
+            int amount = 1;
+
+            if (give.amount().isPresent()) {
+                amount = resolvePositiveAmount(give.amount().get(), definition, state, ruleParameters, "GiveAction", targetName);
+            }
+
+            int currentCount = state.inventory().getOrDefault(targetName, 0);
+
+            if (!itemDefinition.stackable()) {
+                if (amount != 1) {
+                    throw new IllegalArgumentException("GiveAction amount must be 1 for non-stackable item: " + targetName);
+                }
+
+                if (currentCount > 0) {
+                    throw new IllegalArgumentException("GiveAction non-stackable item is already owned: " + targetName);
+                }
+            }
+
+            int newCount;
+            try {
+                newCount = Math.addExact(currentCount, amount);
+            } catch (ArithmeticException exception) {
+                var error = new ArithmeticException("GiveAction inventory count overflow for " + targetName + ": " + currentCount + " + " + amount);
+                error.initCause(exception);
+                throw error;
+            }
+
+            var inventory = new LinkedHashMap<>(state.inventory());
+            inventory.put(targetName, newCount);
+
+            var newState = new GameState(
+                    state.currentSceneName(),
+                    state.variables(),
+                    inventory,
+                    state.itemStates(),
+                    state.actorStates(),
+                    state.finished());
+
+            return new ActionExecutionResult(newState, List.of());
+        }
+
+        if (action instanceof ConsumeAction consume) {
+            String targetName = consume.targetName();
+
+            resolveInventoryTarget(targetName, definition, state);
+
+            int amount = resolvePositiveAmount(
+                    consume.amount(),
+                    definition,
+                    state,
+                    ruleParameters,
+                    "ConsumeAction",
+                    targetName);
+
+            int currentCount = state.inventory().getOrDefault(targetName, 0);
+
+            if (amount > currentCount) {
+                throw new IllegalArgumentException(
+                        "ConsumeAction insufficient inventory for " + targetName
+                                + ": requested " + amount
+                                + ", available " + currentCount);
+            }
+
+            int remainingCount = currentCount - amount;
+
+            var inventory = new LinkedHashMap<>(state.inventory());
+
+            if (remainingCount == 0) {
+                inventory.remove(targetName);
+            } else {
+                inventory.put(targetName, remainingCount);
+            }
+
+            var newState = new GameState(
+                    state.currentSceneName(),
+                    state.variables(),
+                    inventory,
+                    state.itemStates(),
+                    state.actorStates(),
+                    state.finished());
+
+            return new ActionExecutionResult(newState, List.of());
+        }
+
+        if (action instanceof AddAction add) {
+            var target = resolveWritableTarget(add.target(), state, ruleParameters);
+
+            int operand = resolveIntegerOperand(add.value(), definition, state, ruleParameters, "AddAction");
+
+            int newValue;
+            try {
+                newValue = Math.addExact(target.currentValue(), operand);
+            } catch (ArithmeticException exception) {
+                String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
+                var error = new ArithmeticException("AddAction integer overflow for " + targetName);
+                error.initCause(exception);
+                throw error;
+            }
+
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
+        }
+
+        if (action instanceof SubtractAction subtract) {
+            var target = resolveWritableTarget(subtract.target(), state, ruleParameters);
+
+            int operand = resolveIntegerOperand(subtract.value(), definition, state, ruleParameters, "SubtractAction");
+
+            int newValue;
+            try {
+                newValue = Math.subtractExact(target.currentValue(), operand);
+            } catch (ArithmeticException exception) {
+                String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
+
+                var error = new ArithmeticException("SubtractAction integer overflow for " + targetName);
+
+                error.initCause(exception);
+                throw error;
+            }
+
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
+        }
+
+        if (action instanceof MultiplyAction multiply) {
+            var target = resolveWritableTarget(multiply.target(), state, ruleParameters);
+
+            int operand = resolveIntegerOperand(multiply.factor(), definition, state, ruleParameters, "MultiplyAction");
+
+            int newValue;
+            try {
+                newValue = Math.multiplyExact(target.currentValue(), operand);
+            } catch (ArithmeticException exception) {
+                String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
+
+                var error = new ArithmeticException("MultiplyAction integer overflow for " + targetName);
+
+                error.initCause(exception);
+                throw error;
+            }
+
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
+        }
+
+        if (action instanceof DivideAction divide) {
+            var target = resolveWritableTarget(divide.target(), state, ruleParameters);
+
+            int divisor = resolveIntegerOperand(divide.divisor(), definition, state, ruleParameters, "DivideAction");
+            String targetName = target.property() == null ? target.root() : target.root() + "." + target.property();
+
+            if (divisor == 0) {
+                throw new ArithmeticException("DivideAction division by zero for " + targetName);
+            }
+
+            if (target.currentValue() == Integer.MIN_VALUE && divisor == -1) {
+                throw new ArithmeticException("DivideAction integer overflow for " + targetName);
+            }
+
+            int newValue = target.currentValue() / divisor;
+
+            return new ActionExecutionResult(writeTargetValue(target, newValue, state), List.of());
+        }
+
+        if (action instanceof NarrateAction narrate) {
+            if (narrate.text() == null) {
+                throw new IllegalArgumentException("NarrateAction text must not be null");
+            }
+
+            return new ActionExecutionResult(state, List.of(narrate.text()));
+        }
+
+        if (action instanceof SaysAction says) {
+            if (says.actorName() == null || says.actorName().isBlank()) {
+                throw new IllegalArgumentException("SaysAction actorName must not be null or blank");
+            }
+            if (says.text() == null) {
+                throw new IllegalArgumentException("SaysAction text must not be null");
+            }
+
+            return new ActionExecutionResult(state, List.of(says.actorName() + ": " + says.text()));
+        }
+
+        if (action instanceof RandomAction random) {
+            int chance = random.chance();
+
+            if (chance < 0 || chance > 100) {
+                throw new IllegalArgumentException("RandomAction chance must be between 0 and 100: " + chance);
+            }
+
+            if (!passesChance(chance)) {
+                return new ActionExecutionResult(state, List.of());
+            }
+
+            return executeActions(random.actions(), definition, state, ruleParameters, callPath);
+        }
+
+        if (action instanceof UseAction use) {
+            var rule = resolveRule(use.ruleName(), definition);
+
+            int expected = rule.parameters().size();
+            int actual = use.arguments().size();
+
+            if (expected != actual) {
+                throw new IllegalArgumentException(
+                        "Invalid argument count for rule '" + rule.name()
+                                + "': expected " + expected
+                                + ", actual " + actual);
+            }
+
+            var calleeParameters = bindRuleArguments(use, rule, definition, state, ruleParameters);
+
+            if (callPath.contains(rule.name())) {
+                var cyclePath = new ArrayList<>(callPath);
+                cyclePath.add(rule.name());
+
+                throw new IllegalStateException("Cyclic rule execution: " + String.join(" -> ", cyclePath));
+            }
+
+            if (callPath.size() >= MAX_RULE_CALL_DEPTH) {
+                var depthPath = new ArrayList<>(callPath);
+                depthPath.add(rule.name());
+
+                throw new IllegalStateException("Maximum rule call depth of " + MAX_RULE_CALL_DEPTH + " exceeded: " + String.join(" -> ", depthPath));
+            }
+
+
+            callPath.add(rule.name());
+
+            try {
+                int chance = rule.chance();
+
+                if (chance < 0 || chance > 100) {
+                    throw new IllegalArgumentException(
+                            "Rule '" + rule.name() + "' chance must be between 0 and 100: " + chance);
+                }
+
+                boolean successful = true;
+
+                if (rule.requires().isPresent()) {
+                    successful = conditionEvaluator.evaluate(rule.requires().get(), definition, state, calleeParameters);
+                }
+
+                if (successful) {
+                    successful = passesChance(chance);
+                }
+
+                var actions = successful ? rule.successActions() : rule.failActions();
+
+                return executeActions(actions, definition, state, calleeParameters, callPath);
+            } finally {
+                callPath.remove(rule.name());
+            }
+        }
+
+        throw new IllegalArgumentException("Unsupported action type: " + action.getClass().getSimpleName());
+
+    }
+
+    private Map<String, Object> bindRuleArguments(
+            UseAction use,
+            RuleDefinition rule,
+            GameDefinition definition,
+            GameState callerState,
+            Map<String, Object> callerParameters) {
+
+        var bindings = new LinkedHashMap<String, Object>();
+
+        for (int index = 0; index < rule.parameters().size(); index++) {
+            String parameterName = rule.parameters().get(index);
+
+            if (parameterName == null || parameterName.isBlank()) {
+                throw new IllegalArgumentException("Invalid parameter name in rule: " + rule.name());
+            }
+
+            if (bindings.containsKey(parameterName)) {
+                throw new IllegalArgumentException("Duplicate parameter '" + parameterName + "' in rule: " + rule.name());
+            }
+
+            Object value = expressionEvaluator.evaluate(use.arguments().get(index), definition, callerState, callerParameters);
+
+            bindings.put(parameterName, value);
+        }
+
+        return Collections.unmodifiableMap(bindings);
+    }
+
+    private boolean passesChance(int chance) {
+        if (chance == 0) {
+            return false;
+        }
+
+        if (chance == 100) {
+            return true;
+        }
+
+        return randomGenerator.nextInt(100) < chance;
+    }
+
+    private ActionExecutionResult executeActions(
+            List<GameAction> actions,
+            GameDefinition definition,
+            GameState state,
+            Map<String, Object> ruleParameters,
+            Set<String> callPath) {
+
+        GameState currentState = state;
+        var outputs = new ArrayList<String>();
+
+        for (GameAction action : actions) {
+            var result = executeInternal(action, definition, currentState, ruleParameters, callPath);
+
+            currentState = result.state();
+            outputs.addAll(result.outputs());
+        }
+
+        return new ActionExecutionResult(currentState, outputs);
     }
 }

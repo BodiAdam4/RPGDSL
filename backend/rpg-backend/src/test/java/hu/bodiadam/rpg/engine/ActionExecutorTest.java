@@ -24,6 +24,8 @@ class ActionExecutorTest {
 
     private final ExpressionEvaluator expressionEvaluator = new ExpressionEvaluator();
 
+    private final ConditionEvaluator conditionEvaluator = new ConditionEvaluator(expressionEvaluator);
+
     private final RandomGenerator randomGenerator = new RandomGenerator() {
         @Override
         public long nextLong() {
@@ -31,7 +33,7 @@ class ActionExecutorTest {
         }
     };
 
-    private final ActionExecutor executor = new ActionExecutor(expressionEvaluator, randomGenerator);
+    private final ActionExecutor executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, randomGenerator);
 
     private final Map<String, Object> ruleParameters = Map.of(
             "amount", 3,

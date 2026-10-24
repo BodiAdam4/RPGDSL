@@ -17,6 +17,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ActionExecutorOutputTest {
 
+    private final ExpressionEvaluator expressionEvaluator = new ExpressionEvaluator();
+    private final ConditionEvaluator conditionEvaluator = new ConditionEvaluator(expressionEvaluator);
+
     private final GameState state = new GameState(
             "entrance",
             Map.of(),
@@ -43,6 +46,7 @@ class ActionExecutorOutputTest {
 
     private final ActionExecutor executor = new ActionExecutor(
             new ExpressionEvaluator(),
+            conditionEvaluator,
             randomGenerator);
 
     @Test
@@ -92,10 +96,13 @@ class ActionExecutorOutputTest {
 
     @Test
     void rejectsNullRandomGeneratorDependency() {
+        var expressionEvaluator = new ExpressionEvaluator();
+
         assertThrows(
                 NullPointerException.class,
                 () -> new ActionExecutor(
-                        new ExpressionEvaluator(),
+                        expressionEvaluator,
+                        new ConditionEvaluator(expressionEvaluator),
                         null));
     }
 
@@ -213,8 +220,7 @@ class ActionExecutorOutputTest {
     void zeroChanceSkipsWithoutCallingRandomGenerator() {
         var random = new SequenceRandom();
 
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var result = executor.execute(
                 new RandomAction(
@@ -233,8 +239,7 @@ class ActionExecutorOutputTest {
     void hundredChanceExecutesWithoutCallingRandomGenerator() {
         var random = new SequenceRandom();
 
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var result = executor.execute(
                 new RandomAction(
@@ -253,8 +258,7 @@ class ActionExecutorOutputTest {
     void rollBelowChanceExecutesBlock() {
         var random = new SequenceRandom(49);
 
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var result = executor.execute(
                 new RandomAction(
@@ -273,8 +277,7 @@ class ActionExecutorOutputTest {
     void rollEqualToChanceSkipsBlock() {
         var random = new SequenceRandom(50);
 
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator,  random);
 
         var result = executor.execute(
                 new RandomAction(
@@ -294,8 +297,7 @@ class ActionExecutorOutputTest {
         for (int chance : new int[] {-1, 101}) {
             var random = new SequenceRandom();
 
-            var executor = new ActionExecutor(
-                    new ExpressionEvaluator(), random);
+            var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
             var exception = assertThrows(
                     IllegalArgumentException.class,
@@ -323,8 +325,7 @@ class ActionExecutorOutputTest {
                     ? new SequenceRandom()
                     : new SequenceRandom(49);
 
-            var executor = new ActionExecutor(
-                    new ExpressionEvaluator(), random);
+            var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
             var result = executor.execute(
                     new RandomAction(chance, List.of()),
@@ -341,8 +342,7 @@ class ActionExecutorOutputTest {
     @Test
     void executesRandomActionsInDeclarationOrder() {
         var random = new SequenceRandom();
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -369,8 +369,7 @@ class ActionExecutorOutputTest {
     @Test
     void passesUpdatedStateToNextNestedAction() {
         var random = new SequenceRandom();
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -408,8 +407,7 @@ class ActionExecutorOutputTest {
     @Test
     void collectsNarrationAndSpeechInDeclarationOrder() {
         var random = new SequenceRandom();
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -435,8 +433,7 @@ class ActionExecutorOutputTest {
     @Test
     void executesNestedRandomActionsWithControlledRolls() {
         var random = new SequenceRandom(49, 29);
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -479,8 +476,7 @@ class ActionExecutorOutputTest {
     @Test
     void skipsOnlyTheFailedNestedRandomBlock() {
         var random = new SequenceRandom(49, 30);
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -521,8 +517,7 @@ class ActionExecutorOutputTest {
     @Test
     void mixedRandomBlockReturnsFinalStateAndAllOutputs() {
         var random = new SequenceRandom();
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -580,8 +575,7 @@ class ActionExecutorOutputTest {
     @Test
     void failedNestedActionDoesNotExposePartialState() {
         var random = new SequenceRandom();
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -612,8 +606,7 @@ class ActionExecutorOutputTest {
     @Test
     void failedNestedActionDoesNotExposePartialOutputs() {
         var random = new SequenceRandom();
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -638,8 +631,7 @@ class ActionExecutorOutputTest {
     @Test
     void returnedOutputsAreImmutable() {
         var random = new SequenceRandom();
-        var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+        var executor = new ActionExecutor(expressionEvaluator, conditionEvaluator, random);
 
         var original = randomSequenceState();
 
@@ -688,38 +680,33 @@ class ActionExecutorOutputTest {
     }
 
     @Test
-    void keepsUseAndGoToUnsupported() {
+    void keepsGoToUnsupported() {
         var random = new SequenceRandom();
+
         var executor = new ActionExecutor(
-                new ExpressionEvaluator(), random);
+                expressionEvaluator,
+                conditionEvaluator,
+                random);
 
         var original = randomSequenceState();
 
-        for (GameAction action : List.<GameAction>of(
-                new UseAction("someRule", List.of()),
-                new GoToAction("entrance"))) {
+        var exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> executor.execute(
+                        new GoToAction("entrance"),
+                        randomSequenceDefinition,
+                        original,
+                        Map.of()));
 
-            var exception = assertThrows(
-                    IllegalArgumentException.class,
-                    () -> executor.execute(
-                            action,
-                            randomSequenceDefinition,
-                            original,
-                            Map.of()));
+        assertTrue(
+                exception.getMessage().contains("Unsupported action type"),
+                exception.getMessage());
 
-            assertTrue(
-                    exception.getMessage().contains(
-                            "Unsupported action type"),
-                    exception.getMessage());
+        assertTrue(
+                exception.getMessage().contains("GoToAction"),
+                exception.getMessage());
 
-            assertTrue(
-                    exception.getMessage().contains(
-                            action.getClass().getSimpleName()),
-                    exception.getMessage());
-
-            assertEquals(randomSequenceState(), original);
-        }
-
+        assertEquals(randomSequenceState(), original);
         assertEquals(0, random.calls());
     }
 
