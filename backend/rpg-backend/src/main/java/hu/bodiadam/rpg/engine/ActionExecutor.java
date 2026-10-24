@@ -6,6 +6,7 @@ import hu.bodiadam.rpg.dsl.model.definition.ItemDefinition;
 import hu.bodiadam.rpg.dsl.model.expression.Expression;
 import hu.bodiadam.rpg.dsl.model.expression.ReferenceExpression;
 import hu.bodiadam.rpg.dsl.model.intent.RuleDefinition;
+import hu.bodiadam.rpg.dsl.model.scene.SceneDefinition;
 import hu.bodiadam.rpg.runtime.ActorRuntimeState;
 import hu.bodiadam.rpg.runtime.GameState;
 import hu.bodiadam.rpg.runtime.ItemRuntimeState;
@@ -31,6 +32,11 @@ public class ActionExecutor {
 
     private static final int MAX_RULE_CALL_DEPTH = 32;
 
+    private static final class ExecutionContext {
+        private final Set<String> callPath = new LinkedHashSet<>();
+        private boolean transitionStarted;
+    }
+
     public ActionExecutionResult execute(
             GameAction action,
             GameDefinition definition,
@@ -38,24 +44,46 @@ public class ActionExecutor {
             Map<String, Object> ruleParameters) {
 
         if (action == null) {
-            throw new IllegalArgumentException("action must not be null");
+            throw new IllegalArgumentException(
+                    "action must not be null");
         }
+
+        return executeAll(
+                List.of(action),
+                definition,
+                state,
+                ruleParameters);
+    }
+
+    public ActionExecutionResult executeAll(
+            List<GameAction> actions,
+            GameDefinition definition,
+            GameState state,
+            Map<String, Object> ruleParameters) {
+
+        if (actions == null) {
+            throw new IllegalArgumentException("actions must not be null");
+        }
+
         if (definition == null) {
             throw new IllegalArgumentException("definition must not be null");
         }
+
         if (state == null) {
             throw new IllegalArgumentException("state must not be null");
         }
+
         if (ruleParameters == null) {
             throw new IllegalArgumentException("ruleParameters must not be null");
         }
 
-        return executeInternal(
-                action,
-                definition,
-                state,
-                ruleParameters,
-                new LinkedHashSet<>());
+        for (GameAction action : actions) {
+            if (action == null) {
+                throw new IllegalArgumentException("actions must not contain null");
+            }
+        }
+
+        return executeActions(List.copyOf(actions), definition, state, ruleParameters, new ExecutionContext());
     }
 
 
@@ -91,6 +119,46 @@ public class ActionExecutor {
         return integerAmount;
     }
 
+
+    private SceneDefinition resolveScene(
+            String sceneName,
+            GameDefinition definition,
+            boolean source) {
+
+        if (sceneName == null || sceneName.isBlank()) {
+            if (source) {
+                throw new IllegalStateException("Current scene name must not be null or blank");
+            }
+
+            throw new IllegalArgumentException("Target scene name must not be null or blank");
+        }
+
+        var matches = definition.world().scenes().stream()
+                .filter(scene -> sceneName.equals(scene.name()))
+                .toList();
+
+        if (matches.isEmpty()) {
+            if (source) {
+                throw new IllegalStateException("Unknown current scene: " + sceneName);
+            }
+
+            throw new IllegalArgumentException("Unknown target scene: " + sceneName);
+        }
+
+        if (matches.size() > 1) {
+            if (source) {
+                throw new IllegalStateException("Ambiguous current scene: " + sceneName);
+            }
+
+            throw new IllegalArgumentException("Ambiguous target scene: " + sceneName);
+        }
+
+        return matches.get(0);
+    }
+
+    private GameState switchScene(GameState state, SceneDefinition targetScene) {
+        return new GameState(targetScene.name(), state.variables(), state.inventory(), state.itemStates(), state.actorStates(), targetScene.endScene());
+    }
 
     private ItemDefinition resolveInventoryTarget(
             String targetName,
@@ -334,9 +402,9 @@ public class ActionExecutor {
             GameDefinition definition,
             GameState state,
             Map<String, Object> ruleParameters,
-            Set<String> callPath) {
+            ExecutionContext context) {
 
-
+        var callPath = context.callPath;
 
         if (action instanceof GiveAction give) {
             String targetName = give.targetName();
@@ -534,7 +602,7 @@ public class ActionExecutor {
                 return new ActionExecutionResult(state, List.of());
             }
 
-            return executeActions(random.actions(), definition, state, ruleParameters, callPath);
+            return executeActions(random.actions(), definition, state, ruleParameters, context);
         }
 
         if (action instanceof UseAction use) {
@@ -589,10 +657,42 @@ public class ActionExecutor {
 
                 var actions = successful ? rule.successActions() : rule.failActions();
 
-                return executeActions(actions, definition, state, calleeParameters, callPath);
+                return executeActions(actions, definition, state, calleeParameters, context);
             } finally {
                 callPath.remove(rule.name());
             }
+        }
+
+        if (action instanceof GoToAction goTo) {
+            if (context.transitionStarted) {
+                throw new IllegalStateException("Only one scene transition is allowed per execution block");
+            }
+
+            var sourceScene = resolveScene(state.currentSceneName(), definition, true);
+
+            var targetScene = resolveScene(goTo.sceneName(), definition, false);
+
+            if (state.finished() != sourceScene.endScene()) {
+                throw new IllegalStateException("Finished flag disagrees with current scene: " + sourceScene.name());
+            }
+
+            if (sourceScene.endScene()) {
+                throw new IllegalStateException("Cannot transition from terminal scene: " + sourceScene.name());
+            }
+
+            context.transitionStarted = true;
+
+            var exitResult = executeActions(sourceScene.onExitActions(), definition, state, Map.of(), context);
+
+            var switchedState = switchScene(exitResult.state(), targetScene);
+
+            var enterResult = executeActions(targetScene.onEnterActions(), definition, switchedState, Map.of(), context);
+
+            var outputs = new ArrayList<String>();
+            outputs.addAll(exitResult.outputs());
+            outputs.addAll(enterResult.outputs());
+
+            return new ActionExecutionResult(enterResult.state(), outputs);
         }
 
         throw new IllegalArgumentException("Unsupported action type: " + action.getClass().getSimpleName());
@@ -644,13 +744,13 @@ public class ActionExecutor {
             GameDefinition definition,
             GameState state,
             Map<String, Object> ruleParameters,
-            Set<String> callPath) {
+            ExecutionContext context) {
 
         GameState currentState = state;
         var outputs = new ArrayList<String>();
 
         for (GameAction action : actions) {
-            var result = executeInternal(action, definition, currentState, ruleParameters, callPath);
+            var result = executeInternal(action, definition, currentState, ruleParameters, context);
 
             currentState = result.state();
             outputs.addAll(result.outputs());

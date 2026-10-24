@@ -679,37 +679,6 @@ class ActionExecutorOutputTest {
                 () -> new RandomAction(100, actions));
     }
 
-    @Test
-    void keepsGoToUnsupported() {
-        var random = new SequenceRandom();
-
-        var executor = new ActionExecutor(
-                expressionEvaluator,
-                conditionEvaluator,
-                random);
-
-        var original = randomSequenceState();
-
-        var exception = assertThrows(
-                IllegalArgumentException.class,
-                () -> executor.execute(
-                        new GoToAction("entrance"),
-                        randomSequenceDefinition,
-                        original,
-                        Map.of()));
-
-        assertTrue(
-                exception.getMessage().contains("Unsupported action type"),
-                exception.getMessage());
-
-        assertTrue(
-                exception.getMessage().contains("GoToAction"),
-                exception.getMessage());
-
-        assertEquals(randomSequenceState(), original);
-        assertEquals(0, random.calls());
-    }
-
     private static final class SequenceRandom extends Random {
 
         private final int[] rolls;
