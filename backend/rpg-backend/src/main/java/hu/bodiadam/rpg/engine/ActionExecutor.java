@@ -34,7 +34,12 @@ public class ActionExecutor {
 
     private static final class ExecutionContext {
         private final Set<String> callPath = new LinkedHashSet<>();
+        private final boolean sceneTransitionsAllowed;
         private boolean transitionStarted;
+
+        private ExecutionContext(boolean sceneTransitionsAllowed) {
+            this.sceneTransitionsAllowed = sceneTransitionsAllowed;
+        }
     }
 
     public ActionExecutionResult execute(
@@ -55,12 +60,28 @@ public class ActionExecutor {
                 ruleParameters);
     }
 
+    ActionExecutionResult executeStartActions(
+            List<GameAction> actions,
+            GameDefinition definition,
+            GameState state) {
+
+        return executeBlock(actions, definition, state, Map.of(), false);
+    }
+
     public ActionExecutionResult executeAll(
             List<GameAction> actions,
             GameDefinition definition,
             GameState state,
             Map<String, Object> ruleParameters) {
+        return executeBlock(actions, definition, state, ruleParameters, true);
+    }
 
+    private ActionExecutionResult executeBlock(
+            List<GameAction> actions,
+            GameDefinition definition,
+            GameState state,
+            Map<String, Object> ruleParameters,
+            boolean sceneTransitionsAllowed) {
         if (actions == null) {
             throw new IllegalArgumentException("actions must not be null");
         }
@@ -83,7 +104,7 @@ public class ActionExecutor {
             }
         }
 
-        return executeActions(List.copyOf(actions), definition, state, ruleParameters, new ExecutionContext());
+        return executeActions(List.copyOf(actions), definition, state, ruleParameters, new ExecutionContext(sceneTransitionsAllowed));
     }
 
 
@@ -664,6 +685,10 @@ public class ActionExecutor {
         }
 
         if (action instanceof GoToAction goTo) {
+            if (!context.sceneTransitionsAllowed) {
+                throw new IllegalArgumentException("Scene transition is not allowed in start: " + goTo.sceneName());
+            }
+
             if (context.transitionStarted) {
                 throw new IllegalStateException("Only one scene transition is allowed per execution block");
             }
