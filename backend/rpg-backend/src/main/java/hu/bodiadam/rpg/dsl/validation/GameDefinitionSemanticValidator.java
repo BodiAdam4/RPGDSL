@@ -225,8 +225,17 @@ public class GameDefinitionSemanticValidator {
 
         private void validateStartBlocks() {
             for (RpgDslParser.TopLevelBlockContext topLevelBlock : programContext.topLevelBlock()) {
-                if (topLevelBlock.startBlock() != null) {
-                    validateStatements(topLevelBlock.startBlock().statement(), Set.of(), null);
+                if (topLevelBlock.startBlock() == null) {
+                    continue;
+                }
+
+                for (var statement : topLevelBlock.startBlock().statement()) {
+                    if (statement.goToStatement() != null) {
+                        var target = statement.goToStatement().ID();
+                        error(target, "SCENE_TRANSITION_NOT_ALLOWED_IN_START", "Scene transition to '%s' is not allowed in start.".formatted(target.getText()));
+                    }
+
+                    validateStatement(statement, Set.of(), null);
                 }
             }
         }
@@ -245,6 +254,32 @@ public class GameDefinitionSemanticValidator {
             Set<String> presentActors = new LinkedHashSet<>();
             Set<String> intents = new LinkedHashSet<>();
             Set<String> handlers = new LinkedHashSet<>();
+            boolean seenOnEnter = false;
+            boolean seenOnExit = false;
+            boolean seenEndScene = false;
+
+            for (var element : scene.sceneBody().sceneElement()) {
+                if (element.onEnter() != null) {
+                    if (seenOnEnter) {
+                        error(element.onEnter(), "DUPLICATE_ON_ENTER", "Scene '%s' contains multiple on enter blocks.".formatted(scene.ID().getText()));
+                    }
+                    seenOnEnter = true;
+                }
+
+                if (element.onExit() != null) {
+                    if (seenOnExit) {
+                        error(element.onExit(), "DUPLICATE_ON_EXIT", "Scene '%s' contains multiple on exit blocks.".formatted(scene.ID().getText()));
+                    }
+                    seenOnExit = true;
+                }
+
+                if (element.endScene() != null) {
+                    if (seenEndScene) {
+                        error(element.endScene(), "DUPLICATE_END_SCENE", "Scene '%s' contains multiple end scene markers.".formatted(scene.ID().getText()));
+                    }
+                    seenEndScene = true;
+                }
+            }
 
             for (RpgDslParser.SceneElementContext element : scene.sceneBody().sceneElement()) {
                 if (element.presentDefinition() != null) {
@@ -265,6 +300,20 @@ public class GameDefinitionSemanticValidator {
                         error(element.onIntent().ID(), "DUPLICATE_INTENT_HANDLER",
                                 "Duplicate intent handler '%s' in scene '%s'."
                                         .formatted(element.onIntent().ID().getText(), scene.ID().getText()));
+                    }
+                }
+            }
+
+            for (var element : scene.sceneBody().sceneElement()) {
+                if (element.intentsBlock() == null) {
+                    continue;
+                }
+
+                for (var intent : element.intentsBlock().intentDefinition()) {
+                    String intentName = intent.ID().getText();
+
+                    if (!handlers.contains(intentName)) {
+                        error(intent.ID(), "MISSING_INTENT_HANDLER", "Intent '%s' in scene '%s' has no handler.".formatted(intentName, scene.ID().getText()));
                     }
                 }
             }

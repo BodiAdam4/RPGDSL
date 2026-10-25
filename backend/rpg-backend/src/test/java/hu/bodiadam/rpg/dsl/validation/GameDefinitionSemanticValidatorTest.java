@@ -925,4 +925,305 @@ class GameDefinitionSemanticValidatorTest {
                 diagnostic.message().contains("ACTOR_INSTANCE"),
                 diagnostic.message());
     }
+
+    @Test
+    void acceptsSingleOnEnterOnExitAndEndMarker() {
+        for (String action : List.of("", "narrate \"Lifecycle.\"")) {
+            var diagnostics = validateLifecycleSource("""
+                world { scenes {
+                    scene entrance {
+                        description: "Entrance"
+                        on enter {
+                            %s
+                        }
+                        on exit {
+                            %s
+                        }
+                        end scene
+                    }
+                } }
+                """.formatted(action, action));
+
+            assertTrue(
+                    diagnostics.isEmpty(),
+                    diagnostics.toString());
+        }
+    }
+
+    @Test
+    void rejectsDuplicateOnEnterBlock() {
+        assertDuplicateLifecycleDiagnostic(
+                """
+                on enter {}
+                on enter {}
+                """,
+                "DUPLICATE_ON_ENTER");
+    }
+
+    @Test
+    void rejectsDuplicateOnExitBlock() {
+        assertDuplicateLifecycleDiagnostic(
+                """
+                on exit {}
+                on exit {}
+                """,
+                "DUPLICATE_ON_EXIT");
+    }
+
+    @Test
+    void rejectsDuplicateEndSceneMarker() {
+        assertDuplicateLifecycleDiagnostic(
+                """
+                end scene
+                end scene
+                """,
+                "DUPLICATE_END_SCENE");
+    }
+
+    @Test
+    void validatesGoToTargetInsideNestedRandomAndRuleBlocks() {
+        for (String target : List.of("hall", "missing")) {
+            var diagnostics = validateLifecycleSource("""
+                rules {
+                    rule travel chance 100 {
+                        success {
+                            random 100 {
+                                random 100 {
+                                    go to %s
+                                }
+                            }
+                        }
+                        fail {}
+                    }
+                }
+                world { scenes {
+                    scene entrance {
+                        description: "Entrance"
+                        on enter {
+                            random 100 {
+                                random 100 {
+                                    go to %s
+                                }
+                            }
+                        }
+                    }
+                    scene hall {
+                        description: "Hall"
+                    }
+                } }
+                """.formatted(target, target));
+
+            if (target.equals("hall")) {
+                assertTrue(
+                        diagnostics.isEmpty(),
+                        diagnostics.toString());
+            } else {
+                assertCodes(
+                        diagnostics,
+                        "UNKNOWN_SCENE_TARGET",
+                        "UNKNOWN_SCENE_TARGET");
+
+                for (var diagnostic : diagnostics) {
+                    assertTrue(
+                            diagnostic.message().contains("missing"),
+                            diagnostic.message());
+
+                    assertEquals(
+                            DiagnosticSeverity.ERROR,
+                            diagnostic.severity());
+
+                    assertTrue(diagnostic.line() > 0);
+                    assertTrue(diagnostic.character() > 0);
+                }
+            }
+        }
+    }
+
+    private List<Diagnostic> validateLifecycleSource(String source) {
+        var program = parser.parseTree(source);
+        var definition = parser.build(program);
+
+        return validator.validate(program, definition).diagnostics();
+    }
+
+    private void assertDuplicateLifecycleDiagnostic(
+            String sceneElements,
+            String expectedCode) {
+
+        var source = """
+            world { scenes {
+                scene entrance {
+                    description: "Entrance"
+                    %s
+                }
+            } }
+            """.formatted(sceneElements);
+
+        var program = parser.parseTree(source);
+        var definition = parser.build(program);
+
+        var diagnostics =
+                validator.validate(program, definition).diagnostics();
+
+        assertCodes(diagnostics, expectedCode);
+
+        var scene = program.worldBlock()
+                .scenesBlock()
+                .sceneDefinition(0);
+
+        var occurrences = scene.sceneBody()
+                .sceneElement()
+                .stream()
+                .filter(element -> switch (expectedCode) {
+                    case "DUPLICATE_ON_ENTER" ->
+                            element.onEnter() != null;
+                    case "DUPLICATE_ON_EXIT" ->
+                            element.onExit() != null;
+                    case "DUPLICATE_END_SCENE" ->
+                            element.endScene() != null;
+                    default -> throw new IllegalArgumentException(
+                            "Unknown diagnostic code: " + expectedCode);
+                })
+                .toList();
+
+        assertEquals(2, occurrences.size());
+
+        var secondToken = occurrences.get(1).getStart();
+        var diagnostic = diagnostics.get(0);
+
+        assertEquals(
+                DiagnosticSeverity.ERROR,
+                diagnostic.severity());
+
+        assertEquals(
+                secondToken.getLine(),
+                diagnostic.line());
+
+        assertEquals(
+                secondToken.getCharPositionInLine() + 1,
+                diagnostic.character());
+
+        assertTrue(
+                diagnostic.message().contains("entrance"),
+                diagnostic.message());
+    }
+
+    @Test
+    void validatorRejectsDirectSceneTransitionInStart() {
+        String source = """
+            start {
+                go to hall
+            }
+            world { scenes {
+                scene entrance {
+                    description: "Entrance"
+                }
+                scene hall {
+                    description: "Hall"
+                }
+            } }
+            """;
+
+        var program = parser.parseTree(source);
+        var definition = parser.build(program);
+
+        var diagnostics = validator.validate(
+                program,
+                definition).diagnostics();
+
+        assertCodes(
+                diagnostics,
+                "SCENE_TRANSITION_NOT_ALLOWED_IN_START");
+
+        var diagnostic = diagnostics.get(0);
+
+        assertEquals(
+                DiagnosticSeverity.ERROR,
+                diagnostic.severity());
+
+        assertTrue(
+                diagnostic.message().contains("hall"),
+                diagnostic.message());
+
+        var targetToken = program.topLevelBlock(0)
+                .startBlock()
+                .statement(0)
+                .goToStatement()
+                .ID()
+                .getSymbol();
+
+        assertEquals(
+                targetToken.getLine(),
+                diagnostic.line());
+
+        assertEquals(
+                targetToken.getCharPositionInLine() + 1,
+                diagnostic.character());
+    }
+
+    @Test
+    void validatorRejectsDeclaredIntentWithoutHandler() {
+        String source = """
+            world { scenes {
+                scene entrance {
+                    description: "Entrance"
+                    intents {
+                        intent look {
+                            description: "Look around."
+                        }
+                        intent wait {
+                            description: "Wait here."
+                        }
+                    }
+                    on wait chance 100 {
+                        success {}
+                        fail {}
+                    }
+                }
+            } }
+            """;
+
+        var program = parser.parseTree(source);
+        var definition = parser.build(program);
+
+        var diagnostics = validator.validate(
+                program,
+                definition).diagnostics();
+
+        assertCodes(diagnostics, "MISSING_INTENT_HANDLER");
+
+        var diagnostic = diagnostics.get(0);
+
+        assertEquals(
+                DiagnosticSeverity.ERROR,
+                diagnostic.severity());
+
+        assertTrue(
+                diagnostic.message().contains("look"),
+                diagnostic.message());
+
+        assertTrue(
+                diagnostic.message().contains("entrance"),
+                diagnostic.message());
+
+        var intentToken = program.worldBlock()
+                .scenesBlock()
+                .sceneDefinition(0)
+                .sceneBody()
+                .sceneElement()
+                .stream()
+                .filter(element -> element.intentsBlock() != null)
+                .findFirst()
+                .orElseThrow()
+                .intentsBlock()
+                .intentDefinition(0)
+                .ID()
+                .getSymbol();
+
+        assertEquals(intentToken.getLine(), diagnostic.line());
+
+        assertEquals(
+                intentToken.getCharPositionInLine() + 1,
+                diagnostic.character());
+    }
 }
