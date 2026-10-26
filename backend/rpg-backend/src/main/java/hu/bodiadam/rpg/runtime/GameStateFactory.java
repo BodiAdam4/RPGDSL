@@ -6,9 +6,11 @@ import hu.bodiadam.rpg.dsl.model.definition.ItemDefinition;
 import hu.bodiadam.rpg.dsl.model.expression.Expression;
 import hu.bodiadam.rpg.dsl.model.expression.LiteralExpression;
 import hu.bodiadam.rpg.dsl.model.expression.ReferenceExpression;
+import org.springframework.stereotype.Component;
 
 import java.util.*;
 
+@Component
 public class GameStateFactory {
     public GameState create(GameDefinition definition) {
         if (definition == null) {
