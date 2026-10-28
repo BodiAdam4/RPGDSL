@@ -226,7 +226,6 @@ vars {
   relicRecovered: false
   emberRecovered: false
   moonRecovered: false
-  canalOpen: false
   curfewBroken: false
   cultAlert: false
   districtState: "tense"
@@ -558,6 +557,10 @@ world {
           description: "Head toward the city archive"
         }
 
+        intent go_outer_alley {
+          description: "Leave the market and head toward the outer alley"
+        }
+
         intent heal {
           description: "Use a potion if wounded"
         }
@@ -610,6 +613,15 @@ world {
         }
         fail {
           narrate "You do not leave the square."
+        }
+      }
+
+      on go_outer_alley chance 100 {
+        success {
+          go to outer_alley
+        }
+        fail {
+          narrate "You remain in the market square."
         }
       }
 
@@ -892,6 +904,10 @@ world {
           description: "Ask about hidden movement through the city"
         }
 
+        intent go_canal_dock {
+          description: "Follow the smuggler route to the canal dock"
+        }
+
         intent return_market {
           description: "Go to the market square"
         }
@@ -929,6 +945,18 @@ world {
         }
         fail {
           smuggler1 says "You are asking for routes without paying for trust."
+        }
+      }
+
+      on go_canal_dock chance 100 {
+        requires {
+          trust is at least 1
+        }
+        success {
+          go to canal_dock
+        }
+        fail {
+          smuggler1 says "Earn our trust before asking for the canal route."
         }
       }
 
