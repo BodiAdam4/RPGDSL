@@ -53,20 +53,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StartResponse"
+        "400":
+          $ref: "#/components/responses/InvalidGameRequest"
         "422":
-          description: DSL has validation errors (cannot start)
+          description: DSL validation failed (INVALID_DSL)
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StartResponse"
-        "400":
-          description: Invalid request payload
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          $ref: "#/components/responses/InternalGameError"
 
-  /api/turn:
+  /api/turn/{sessionId}:
     post:
       tags: [Game]
-      summary: Submit a player message (chat turn) using the full conversation history
+      summary: Submit a player message and get the next game state
       operationId: submitTurn
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          description: ID returned when the game session started
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -75,15 +85,49 @@ paths:
               $ref: "#/components/schemas/TurnRequest"
       responses:
         "200":
-          description: Turn resolved from full chat history
+          description: Turn executed successfully
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/TurnResponse"
         "400":
-          description: Invalid request payload
+          $ref: "#/components/responses/InvalidGameRequest"
+        "404":
+          description: The session does not exist (SESSION_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: The session is already finished (SESSION_FINISHED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: The intent is unknown in the current scene (UNKNOWN_INTENT). No changes are made to the game state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          $ref: "#/components/responses/InternalGameError"
 
 components:
+  responses:
+    InvalidGameRequest:
+      description: Bad request, missing or blank required field, or invalid session UUID
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+
+    InternalGameError:
+      description: Internal failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
   schemas:
     ValidateRequest:
       type: object
@@ -105,17 +149,12 @@ components:
 
     TurnRequest:
       type: object
-      required: [source, history]
+      required: [message]
       properties:
-        source:
+        message:
           type: string
           minLength: 1
-          description: Full DSL source text
-        history:
-          type: array
-          description: Full conversation history in chronological order
-          items:
-            $ref: "#/components/schemas/ChatMessage"
+          description: Player message to submit to the game engine
 
     ValidateResponse:
       type: object
@@ -128,35 +167,84 @@ components:
 
     StartResponse:
       type: object
-      required: [diagnostics]
+      required: [sessionId, outputs, availableIntents, currentSceneName, inventory, finished]
       properties:
-        text:
+        sessionId:
           type: string
-          nullable: true
-          description: Initial narration returned to client
+          format: uuid
+          description: Unique ID for the game session
+        outputs:
+          description: List of output messages from the game engine
+          type: array
+          items:
+            type: string
+        availableIntents:
+          description: List of intents available in the current scene
+          type: array
+          items:
+            $ref: "#/components/schemas/AvailableIntent"
+        currentSceneName:
+          description: Name of the current scene
+          type: string
+        inventory:
+          description: List of items in the player's inventory
+          type: array
+          items:
+            $ref: "#/components/schemas/InventoryEntry"
+        finished:
+          description: Whether the game session is finished
+          type: boolean
+
+    TurnResponse:
+      type: object
+      required: [outputs, availableIntents, currentSceneName, inventory, finished]
+      properties:
+        outputs:
+          description: List of output messages from the game engine
+          type: array
+          items:
+            type: string
+        availableIntents:
+          description: List of intents available in the current scene
+          type: array
+          items:
+            $ref: "#/components/schemas/AvailableIntent"
+        currentSceneName:
+          description: Name of the current scene
+          type: string
+        inventory:
+          description: List of items in the player's inventory
+          type: array
+          items:
+            $ref: "#/components/schemas/InventoryEntry"
+        finished:
+          description: Whether the game session is finished
+          type: boolean
+
+    AvailableIntent:
+      type: object
+      required: [ name, description ]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Error code (e.g., INVALID_DSL, SESSION_NOT_FOUND, UNKNOWN_INTENT)
+        message:
+          type: string
+          description: Human-readable error message
         diagnostics:
           type: array
           items:
             $ref: "#/components/schemas/Diagnostic"
-          description: Validation errors/warnings if start failed (or empty if OK)
-
-    TurnResponse:
-      type: object
-      required: [text]
-      properties:
-        text:
-          type: string
-          description: Narration / response to show in chat
-
-    ChatMessage:
-      type: object
-      required: [from, text]
-      properties:
-        from:
-          type: string
-          enum: [user, system]
-        text:
-          type: string
+          description: Optional list of diagnostics related to the error
 
     Diagnostic:
       type: object
@@ -179,3 +267,15 @@ components:
           description: Optional machine-readable code (e.g., SYNTAX_ERROR)
         message:
           type: string
+
+    InventoryEntry:
+      type: object
+      description: An item in the player's inventory with its quantity
+      required: [itemName, quantity]
+      properties:
+        itemName:
+          type: string
+          minLength: 1
+        quantity:
+          type: integer
+          minimum: 1
