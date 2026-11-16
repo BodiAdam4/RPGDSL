@@ -113,8 +113,7 @@ class GameApiControllerTest {
 
         when(gameService.submitTurn(SESSION_ID, message))
                 .thenReturn(new TurnResult(
-                        List.of(), List.of(), "entrance", Map.of(), false));
-
+                        TurnResult.Status.EXECUTED, List.of(), List.of(), "entrance", Map.of(), false));
         controller.submitTurn(SESSION_ID, turnRequest(message));
 
         var sessionIdCaptor = ArgumentCaptor.forClass(UUID.class);
@@ -128,7 +127,7 @@ class GameApiControllerTest {
 
     @Test
     void mapsTurnApplicationResultWithoutSessionIdOrDiagnostics() throws Exception {
-        var result = new TurnResult(
+        var result = new TurnResult(TurnResult.Status.EXECUTED,
                 List.of("You leave.", "The game ends."),
                 List.of(),
                 "ending_departure",
