@@ -1,47 +1,10 @@
-<div class="layout">
-  <!-- LEFT COLUMN -->
-  <section class="leftCol">
-    <div class="panel">
-      <h2>DSL Editor</h2>
+<nav aria-label="Fő navigáció">
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
+        ariaCurrentWhenActive="page">Főoldal</a>
+    <a routerLink="/editor" routerLinkActive="active" ariaCurrentWhenActive="page">DSL-szerkesztő</a>
+    <a routerLink="/play" routerLinkActive="active" ariaCurrentWhenActive="page">Játék</a>
+</nav>
 
-      <div class="editorShell">
-        <div #editorHost class="editorHost" aria-label="DSL editor"></div>
-      </div>
-
-      <div class="buttons">
-        <button class="btn primary" (click)="validate()" [disabled]="validating">Validate</button>
-        <button class="btn primary" (click)="start()" [disabled]="starting">Start</button>
-      </div>
-    </div>
-
-    <div class="panel diagnosticsPanel">
-      <h3>Diagnostics</h3>
-
-      <div class="diag" *ngIf="diagnostics.length === 0">Nincs hiba.</div>
-
-      <ul class="diag-list" *ngIf="diagnostics.length > 0">
-        <li *ngFor="let d of diagnostics" [class]="severityClass(d)">
-          ({{d.severity}}) line {{d.line}} col {{d.character}} — {{d.message}}
-        </li>
-      </ul>
-    </div>
-  </section>
-
-  <!-- RIGHT COLUMN -->
-  <section class="rightCol panel">
-    <h2>Chat</h2>
-
-    <div class="chat">
-      <div class="msg" *ngFor="let m of chat" [class.user]="m.from==='user'" [class.system]="m.from==='system'">
-        <span class="from">{{m.from}}:</span>
-        <span class="text">{{m.text}}</span>
-      </div>
-    </div>
-
-    <div class="input">
-      <input [(ngModel)]="chatInput" (keydown.enter)="send()" placeholder="Írj valamit..."
-        [disabled]="!canSend || sending" />
-      <button class="btn primary" (click)="send()" [disabled]="!canSend || sending">Send</button>
-    </div>
-  </section>
-</div>
+<main>
+    <router-outlet></router-outlet>
+</main>
