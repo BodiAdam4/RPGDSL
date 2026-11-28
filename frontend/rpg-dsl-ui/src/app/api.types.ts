@@ -18,22 +18,35 @@ export interface ValidateResponseDto {
 export interface StartRequestDto {
   source: string;
 }
-export interface StartResponseDto {
-  text?: string | null;
-  diagnostics: DiagnosticDto[];
+
+export interface StartResponseDto extends TurnResponseDto {
+  sessionId: string;
 }
 
-export type ChatFrom = 'user' | 'system';
-
-export interface ChatHistoryMessageDto {
-  from: ChatFrom;
-  text: string;
+export interface TurnRequestDto {
+  message: string;
 }
 
-export interface ChatRequestDto {
-  source: string;
-  history: ChatHistoryMessageDto[];
+export interface TurnResponseDto {
+  outputs: string[];
+  availableIntents: AvailableIntentDto[];
+  currentSceneName: string;
+  inventory: InventoryEntryDto[];
+  finished: boolean;
 }
-export interface ChatResponseDto {
-  text: string;
+
+export interface AvailableIntentDto {
+  name: string;
+  description: string;
+}
+
+export interface InventoryEntryDto {
+  itemName: string;
+  quantity: number;
+}
+
+export interface ApiErrorDto {
+  code: string;
+  message: string;
+  diagnostics?: DiagnosticDto[];
 }

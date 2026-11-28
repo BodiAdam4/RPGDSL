@@ -14,7 +14,14 @@ import {
   rectangularSelection
 } from '@codemirror/view';
 import { ApiService } from './api.service';
-import { DiagnosticDto, ChatHistoryMessageDto, ChatResponseDto } from './api.types';
+import { finalize } from 'rxjs';
+import {
+  ApiErrorDto,
+  AvailableIntentDto,
+  DiagnosticDto,
+  InventoryEntryDto,
+  TurnResponseDto
+} from './api.types';
 
 type ChatMsg = { from: 'user' | 'system'; text: string };
 
@@ -136,7 +143,15 @@ world {
   validating = false;
   starting = false;
   sending = false;
-  started = false;
+  sessionId: string | null = null;
+  currentSceneName: string | null = null;
+  inventory: InventoryEntryDto[] = [];
+  availableIntents: AvailableIntentDto[] = [];
+  finished = false;
+
+  get canSend(): boolean {
+    return this.sessionId !== null && !this.finished && !this.starting && !this.sending;
+  }
 
   chatInput = '';
   chat: ChatMsg[] = [];
@@ -222,54 +237,74 @@ world {
   }
 
   start(): void {
-    this.starting = true;
-    this.api.start({ source: this.source }).subscribe({
-      next: (res) => {
-        this.diagnostics = res.diagnostics ?? [];
-        this.started = !!res.text;
-        this.chat = res.text ? [{ from: 'system', text: res.text }] : [];
-        this.starting = false;
-      },
-      error: (err) => {
-        const backendDiagnostics = this.extractDiagnostics(err);
-        if (backendDiagnostics) {
-          this.diagnostics = backendDiagnostics;
-        } else {
-          this.chat.push({ from: 'system', text: 'Start failed: ' + this.extractErrorMessage(err) });
-        }
-        this.started = false;
-        this.starting = false;
-      }
-    });
-  }
-
-  send(): void {
-    const msg = this.chatInput.trim();
-    if (!msg) return;
-
-    if (!this.started) {
-      this.chat.push({ from: 'system', text: 'Nincs elindított játék. Nyomd meg a Start-ot.' });
-      this.chatInput = '';
+    if (this.starting || this.sending) {
       return;
     }
 
-    this.chat.push({ from: 'user', text: msg });
-    this.chatInput = '';
-    this.sending = true;
+    this.starting = true;
+    this.resetSession();
+    this.diagnostics = [];
 
-    this.api.turn({
-      source: this.source,
-      history: this.chat.map((item): ChatHistoryMessageDto => ({ from: item.from, text: item.text }))
-    }).subscribe({
-      next: (res: ChatResponseDto) => {
-        this.chat.push({ from: 'system', text: res.text });
-        this.sending = false;
-      },
-      error: (err) => {
-        this.chat.push({ from: 'system', text: 'Turn failed: ' + this.extractErrorMessage(err) });
-        this.sending = false;
-      }
-    });
+    this.api.start({ source: this.source })
+      .pipe(finalize(() => { this.starting = false; }))
+      .subscribe({
+        next: (response) => {
+          if (
+            typeof response?.sessionId !== 'string' ||
+            response.sessionId.trim() === '' ||
+            !this.applySnapshot(response)
+          ) {
+            this.appendOutputs(['A játék indítása érvénytelen választ adott.']);
+            return;
+          }
+
+          this.sessionId = response.sessionId;
+          this.appendOutputs(response.outputs);
+        },
+        error: (error: unknown) => {
+          const diagnostics = this.extractDiagnostics(error);
+          if (diagnostics?.length) {
+            this.diagnostics = diagnostics;
+            return;
+          }
+
+          this.appendOutputs(['A játék indítása sikertelen.']);
+        }
+      });
+  }
+
+  send(): void {
+    const sessionId = this.sessionId;
+    const message = this.chatInput.trim();
+    if (sessionId === null || !this.canSend || !message) {
+      return;
+    }
+
+    this.sending = true;
+    this.chat.push({ from: 'user', text: message });
+    this.chatInput = '';
+
+    this.api.turn(sessionId, { message })
+      .pipe(finalize(() => { this.sending = false; }))
+      .subscribe({
+        next: (response) => {
+          if (!this.applySnapshot(response)) {
+            this.appendOutputs(['A játék érvénytelen választ adott.']);
+            return;
+          }
+
+          this.appendOutputs(response.outputs);
+        },
+        error: (error: { status?: number; error?: ApiErrorDto } | null) => {
+          if (error?.status === 404 && error.error?.code === 'SESSION_NOT_FOUND') {
+            this.sessionId = null;
+            this.appendOutputs(['A játékmenet már nem érhető el. Indíts új játékot.']);
+            return;
+          }
+
+          this.appendOutputs(['Az üzenet feldolgozása sikertelen.']);
+        }
+      });
   }
 
   severityClass(d: DiagnosticDto): string {
@@ -284,5 +319,47 @@ world {
   private extractErrorMessage(err: unknown): string {
     const httpError = err as { error?: { message?: string }; message?: string };
     return httpError?.error?.message ?? httpError?.message ?? String(err);
+  }
+
+  private resetSession(): void {
+    this.sessionId = null;
+    this.currentSceneName = null;
+    this.inventory = [];
+    this.availableIntents = [];
+    this.finished = false;
+    this.chatInput = '';
+    this.chat = [];
+  }
+
+  private applySnapshot(response: TurnResponseDto): boolean {
+    if (
+      !response ||
+      typeof response.currentSceneName !== 'string' ||
+      typeof response.finished !== 'boolean' ||
+      !Array.isArray(response.outputs) ||
+      !response.outputs.every((output) => typeof output === 'string') ||
+      !Array.isArray(response.inventory) ||
+      !response.inventory.every((entry) =>
+        typeof entry?.itemName === 'string' && typeof entry.quantity === 'number'
+      ) ||
+      !Array.isArray(response.availableIntents) ||
+      !response.availableIntents.every((intent) =>
+        typeof intent?.name === 'string' && typeof intent.description === 'string'
+      )
+    ) {
+      return false;
+    }
+
+    this.currentSceneName = response.currentSceneName;
+    this.inventory = response.inventory;
+    this.availableIntents = response.availableIntents;
+    this.finished = response.finished;
+    return true;
+  }
+
+  private appendOutputs(outputs: string[]): void {
+    for (const text of outputs) {
+      this.chat.push({ from: 'system', text });
+    }
   }
 }

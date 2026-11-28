@@ -3,8 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { environment } from '../environments/environment';
 import {
   ValidateRequestDto, ValidateResponseDto,
-  StartRequestDto, StartResponseDto,
-  ChatRequestDto, ChatResponseDto
+  StartRequestDto, StartResponseDto, TurnRequestDto, TurnResponseDto
 } from './api.types';
 import { Observable } from 'rxjs';
 
@@ -22,7 +21,10 @@ export class ApiService {
     return this.http.post<StartResponseDto>(`${this.base}/start`, req);
   }
 
-  turn(req: ChatRequestDto): Observable<ChatResponseDto> {
-    return this.http.post<ChatResponseDto>(`${this.base}/turn`, req);
-  }
+  turn(sessionId: string, request: TurnRequestDto) {
+  return this.http.post<TurnResponseDto>(
+    `${this.base}/turn/${encodeURIComponent(sessionId)}`,
+    request,
+  );
+}
 }

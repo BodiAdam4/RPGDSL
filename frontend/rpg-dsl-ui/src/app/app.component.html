@@ -39,8 +39,9 @@
     </div>
 
     <div class="input">
-      <input [(ngModel)]="chatInput" (keydown.enter)="send()" placeholder="Írj valamit..." [disabled]="!started || sending" />
-      <button class="btn primary" (click)="send()" [disabled]="!started || sending">Send</button>
+      <input [(ngModel)]="chatInput" (keydown.enter)="send()" placeholder="Írj valamit..."
+        [disabled]="!canSend || sending" />
+      <button class="btn primary" (click)="send()" [disabled]="!canSend || sending">Send</button>
     </div>
   </section>
 </div>
