@@ -9,15 +9,20 @@
       </div>
 
       <div class="buttons">
-        <button class="btn primary" (click)="validate()" [disabled]="validating">Validate</button>
-        <button class="btn primary" (click)="start()" [disabled]="starting">Start</button>
+        <button class="btn primary" (click)="validate()" [disabled]="validating || starting">Validate</button>
+        <button class="btn primary" (click)="start()" [disabled]="!canStart">Start</button>
+        @if (startError) {
+        <p role="alert">{{ startError }}</p>
+        }
       </div>
     </div>
 
     <div class="panel diagnosticsPanel">
       <h3>Diagnostics</h3>
 
-      <div class="diag" *ngIf="diagnostics.length === 0">Nincs hiba.</div>
+      <div class="diag" *ngIf="diagnostics.length === 0">
+        {{ validating ? 'Ellenőrzés…' : hasValidationResult ? 'Nincs hiba.' : 'A forrás még nincs ellenőrizve.' }}
+      </div>
 
       <ul class="diag-list" *ngIf="diagnostics.length > 0">
         <li *ngFor="let d of diagnostics" [class]="severityClass(d)">

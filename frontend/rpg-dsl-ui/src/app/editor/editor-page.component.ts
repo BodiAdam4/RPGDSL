@@ -1,7 +1,15 @@
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild } from '@angular/core';
+import {
+  AfterViewInit,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  OnDestroy,
+  ViewChild,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { EditorState } from '@codemirror/state';
+import { Compartment,EditorState } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   drawSelection,
@@ -22,6 +30,10 @@ import {
   InventoryEntryDto,
   TurnResponseDto
 } from '../api.types';
+import { EditorDraftService } from './editor-draft.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
+import { PlaySessionService } from '../play/play-session.service';
 
 type ChatMsg = { from: 'user' | 'system'; text: string };
 
@@ -35,110 +47,6 @@ type ChatMsg = { from: 'user' | 'system'; text: string };
 export class EditorPageComponent implements AfterViewInit, OnDestroy {
   @ViewChild('editorHost', { static: true }) private editorHost?: ElementRef<HTMLDivElement>;
 
-  source = `initPrompt {
-  "A small dark fantasy scene. The tone is tense and quiet. The narration should feel atmospheric and uncertain."
-}
-
-items {
-  item RustyKey {
-    description: "An old iron key covered in rust"
-    rarity: "Common"
-  }
-
-  stackable item HealingPotion {
-    description: "A weak healing tonic"
-    healAmount: 3
-    rarity: "Common"
-  }
-}
-
-actors {
-  actor GateGuard {
-    description: "A tired but alert guard"
-    faction: "Watch"
-    suspicion: 1
-  }
-}
-
-vars {
-  hp: 5
-  suspicion: 0
-  gold: 2
-}
-
-start {
-  guard1 as GateGuard
-  give 1 HealingPotion
-}
-
-rules {
-  rule HealIfNeeded chance 100 {
-    requires {
-      has HealingPotion and hp is less than 6
-    }
-    success {
-      consume 1 HealingPotion
-      add HealingPotion.healAmount to hp
-      narrate "You quietly drink the potion and feel a little stronger."
-    }
-    fail {
-      narrate "You cannot heal right now."
-    }
-  }
-}
-
-world {
-  scenes {
-    scene gate {
-      description: "A wooden gate blocks the road into the village."
-
-      present {
-        guard1
-      }
-
-      on enter {
-        narrate "Cold wind moves through the empty road."
-        guard1 says "State your business."
-      }
-
-      intents {
-        intent talk {
-          description: "Try to convince the guard to let you pass"
-        }
-
-        intent heal {
-          description: "Drink your potion before speaking"
-        }
-      }
-
-      on heal chance 100 {
-        success {
-          use HealIfNeeded
-        }
-        fail {
-          narrate "Nothing happens."
-        }
-      }
-
-      on talk chance 60 {
-        success {
-          guard1 says "Very well. You may enter."
-          go to village
-        }
-        fail {
-          guard1 says "No. Not tonight."
-          add 1 to suspicion
-        }
-      }
-    }
-
-    scene village {
-      description: "The village is silent, lit by weak lanterns."
-      end scene
-    }
-  }
-}`;
-
   diagnostics: DiagnosticDto[] = [];
   validating = false;
   starting = false;
@@ -148,6 +56,25 @@ world {
   inventory: InventoryEntryDto[] = [];
   availableIntents: AvailableIntentDto[] = [];
   finished = false;
+  private readonly router = inject(Router);
+  private readonly playSession = inject(PlaySessionService);
+  private readonly destroyRef = inject(DestroyRef);
+  startError = '';
+  private sourceRevision = 0;
+  private validatedRevision: number | null = null;
+  private readonly editorAccess = new Compartment();
+
+  get hasValidationResult(): boolean {
+    return this.validatedRevision === this.sourceRevision;
+  }
+
+  get canStart(): boolean {
+    return this.hasValidationResult
+      && !this.diagnostics.some(diagnostic => diagnostic.severity === 'ERROR')
+      && !this.validating
+      && !this.starting
+      && !this.sending;
+  }
 
   get canSend(): boolean {
     return this.sessionId !== null && !this.finished && !this.starting && !this.sending;
@@ -157,8 +84,11 @@ world {
   chat: ChatMsg[] = [];
   private editorView?: EditorView;
 
-  constructor(private api: ApiService) {}
+  constructor(private api: ApiService, private draftService: EditorDraftService) {}
 
+  get source(): string {
+    return this.draftService.source;
+  }
   ngAfterViewInit(): void {
     if (!this.editorHost?.nativeElement) {
       return;
@@ -183,7 +113,10 @@ world {
             ...historyKeymap
           ]),
           EditorView.lineWrapping,
-          EditorView.editable.of(true),
+          this.editorAccess.of([
+            EditorState.readOnly.of(false),
+            EditorView.editable.of(true),
+          ]),
           EditorView.theme({
             '&': {
               height: '100%',
@@ -208,7 +141,10 @@ world {
           }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              this.source = update.state.doc.toString();
+              this.draftService.source = update.state.doc.toString();
+              this.sourceRevision++;
+              this.diagnostics = [];
+              this.startError = '';
             }
           })
         ]
@@ -218,48 +154,64 @@ world {
 
   ngOnDestroy(): void {
     this.editorView?.destroy();
+    this.editorView = undefined;
   }
 
   validate(): void {
-    this.validating = true;
-    this.api.validate({ source: this.source }).subscribe({
-      next: (res) => {
-        this.diagnostics = res.diagnostics ?? [];
-        this.validating = false;
-      },
-      error: (err) => {
-        this.diagnostics = this.extractDiagnostics(err) ?? [
-          { line: 0, character: 0, severity: 'ERROR', message: 'Validate failed: ' + this.extractErrorMessage(err) }
-        ];
-        this.validating = false;
-      }
-    });
-  }
-
-  start(): void {
-    if (this.starting || this.sending) {
+    if (this.validating || this.starting) {
       return;
     }
 
-    this.starting = true;
-    this.resetSession();
+    const revision = this.sourceRevision;
+    this.validating = true;
+    this.validatedRevision = null;
     this.diagnostics = [];
 
-    this.api.start({ source: this.source })
-      .pipe(finalize(() => { this.starting = false; }))
+    this.api.validate({ source: this.source })
+        .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => { this.validating = false; }),
+      )
       .subscribe({
         next: (response) => {
-          if (
-            typeof response?.sessionId !== 'string' ||
-            response.sessionId.trim() === '' ||
-            !this.applySnapshot(response)
-          ) {
-            this.appendOutputs(['A játék indítása érvénytelen választ adott.']);
+          if (revision === this.sourceRevision) {
+            this.diagnostics = response.diagnostics;
+            this.validatedRevision = revision;
+          }
+        },
+        error: () => {
+          if (revision === this.sourceRevision) {
+            this.diagnostics = [{
+              line: 0,
+              character: 0,
+              severity: 'ERROR',
+              message: 'A validáció sikertelen.',
+            }];
+          }
+        },
+      });
+  }
+
+  start(): void {
+    if (!this.canStart) { return; }
+
+    this.starting = true;
+    this.setEditorReadOnly(true);
+    this.startError = '';
+
+    this.api.start({ source: this.source })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => { this.starting = false; this.setEditorReadOnly(false); }),
+      )
+      .subscribe({
+        next: (response) => {
+          if (!this.playSession.acceptStart(response)) {
+            this.startError = 'A játék indítása érvénytelen választ adott.';
             return;
           }
 
-          this.sessionId = response.sessionId;
-          this.appendOutputs(response.outputs);
+          void this.router.navigate(['/play', response.sessionId]);
         },
         error: (error: unknown) => {
           const diagnostics = this.extractDiagnostics(error);
@@ -268,8 +220,8 @@ world {
             return;
           }
 
-          this.appendOutputs(['A játék indítása sikertelen.']);
-        }
+          this.startError = 'A játék indítása sikertelen.';
+        },
       });
   }
 
@@ -361,5 +313,13 @@ world {
     for (const text of outputs) {
       this.chat.push({ from: 'system', text });
     }
+  }
+  private setEditorReadOnly(readOnly: boolean): void {
+    this.editorView?.dispatch({
+      effects: this.editorAccess.reconfigure([
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
+      ]),
+    });
   }
 }
