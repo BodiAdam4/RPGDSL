@@ -34,6 +34,10 @@ import { EditorDraftService } from './editor-draft.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { PlaySessionService } from '../play/play-session.service';
+import { rpgDslHighlighting } from './rpg-dsl-language';
+import { diagnosticOffset } from './editor-diagnostics';
+import { linter, setDiagnostics } from '@codemirror/lint';
+import type { Diagnostic as EditorDiagnostic } from '@codemirror/lint';
 
 type ChatMsg = { from: 'user' | 'system'; text: string };
 
@@ -63,10 +67,26 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
   private sourceRevision = 0;
   private validatedRevision: number | null = null;
   private readonly editorAccess = new Compartment();
+  private validationFailed = false;
 
   get hasValidationResult(): boolean {
     return this.validatedRevision === this.sourceRevision;
   }
+
+  get validationStatus(): string {
+  if (this.validating) {
+    return 'Ellenőrzés folyamatban…';
+  }
+  if (this.validationFailed) {
+    return 'Az ellenőrzés sikertelen. Próbáld újra.';
+  }
+  if (!this.hasValidationResult) {
+    return 'A kód még nincs ellenőrizve.';
+  }
+
+  const errors = this.diagnostics.filter(d => d.severity === 'ERROR').length;
+  return errors > 0 ? `Hibák száma: ${errors}.` : 'A kód érvényes.';
+}
 
   get canStart(): boolean {
     return this.hasValidationResult
@@ -113,10 +133,15 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
             ...historyKeymap
           ]),
           EditorView.lineWrapping,
+          ...rpgDslHighlighting,
           this.editorAccess.of([
             EditorState.readOnly.of(false),
             EditorView.editable.of(true),
           ]),
+          linter(null),
+          EditorState.transactionExtender.of((transaction) =>
+            transaction.docChanged ? setDiagnostics(transaction.startState, []) : null,
+          ),
           EditorView.theme({
             '&': {
               height: '100%',
@@ -145,6 +170,7 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
               this.sourceRevision++;
               this.diagnostics = [];
               this.startError = '';
+              this.validationFailed = false;
             }
           })
         ]
@@ -162,10 +188,14 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
+    this.validationFailed = false;
+
     const revision = this.sourceRevision;
     this.validating = true;
     this.validatedRevision = null;
     this.diagnostics = [];
+
+    this.updateEditorDiagnostics([]);
 
     this.api.validate({ source: this.source })
         .pipe(
@@ -175,18 +205,18 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
       .subscribe({
         next: (response) => {
           if (revision === this.sourceRevision) {
+            if (!Array.isArray(response?.diagnostics)) {
+              this.validationFailed = true;
+              return;
+            }
             this.diagnostics = response.diagnostics;
             this.validatedRevision = revision;
+            this.updateEditorDiagnostics(this.diagnostics);
           }
         },
         error: () => {
           if (revision === this.sourceRevision) {
-            this.diagnostics = [{
-              line: 0,
-              character: 0,
-              severity: 'ERROR',
-              message: 'A validáció sikertelen.',
-            }];
+            this.validationFailed = true;
           }
         },
       });
@@ -217,6 +247,7 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
           const diagnostics = this.extractDiagnostics(error);
           if (diagnostics?.length) {
             this.diagnostics = diagnostics;
+            this.updateEditorDiagnostics(diagnostics);
             return;
           }
 
@@ -261,6 +292,61 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
 
   severityClass(d: DiagnosticDto): string {
     return d.severity === 'ERROR' ? 'err' : d.severity === 'WARN' ? 'warn' : 'info';
+  }
+
+  canJumpToDiagnostic(diagnostic: DiagnosticDto): boolean {
+    const view = this.editorView;
+    return view !== undefined && diagnosticOffset(view.state.doc, diagnostic) !== null;
+  }
+
+  jumpToDiagnostic(diagnostic: DiagnosticDto): void {
+    const view = this.editorView;
+    if (!view) {
+      return;
+    }
+
+    const position = diagnosticOffset(view.state.doc, diagnostic);
+    if (position === null) {
+      return;
+    }
+
+    view.dispatch({
+      selection: { anchor: position },
+      scrollIntoView: true,
+    });
+    view.focus();
+  }
+
+  private updateEditorDiagnostics(diagnostics: DiagnosticDto[]): void {
+    const view = this.editorView;
+    if (!view) {
+      return;
+    }
+
+    const doc = view.state.doc;
+    const marks: EditorDiagnostic[] = [];
+
+    for (const diagnostic of diagnostics) {
+      const from = diagnosticOffset(doc, diagnostic);
+      if (from === null || diagnostic.code === 'VALIDATION_OK') {
+        continue;
+      }
+
+      const line = doc.line(diagnostic.line);
+      const codePoint = line.text.codePointAt(from - line.from);
+      const length = codePoint === undefined ? 0 : codePoint > 0xffff ? 2 : 1;
+
+      marks.push({
+        from,
+        to: from + length,
+        severity: diagnostic.severity === 'ERROR' ? 'error'
+          : diagnostic.severity === 'WARN' ? 'warning'
+          : 'info',
+        message: diagnostic.message,
+      });
+    }
+
+    view.dispatch(setDiagnostics(view.state, marks));
   }
 
   private extractDiagnostics(err: unknown): DiagnosticDto[] | null {

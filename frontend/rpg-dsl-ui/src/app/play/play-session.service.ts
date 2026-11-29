@@ -1,9 +1,13 @@
 import { Injectable, signal } from '@angular/core';
 import { StartResponseDto, TurnResponseDto } from '../api.types';
+import { firstValueFrom } from 'rxjs';
+import { ApiService } from '../api.service';
+import { HttpErrorResponse } from '@angular/common/http';
 
 interface PlaySessionState {
   sessionId: string;
   snapshot: TurnResponseDto | null;
+  blockedReason?: 'missing' | 'finished';
 }
 
 @Injectable({ providedIn: 'root' })
@@ -11,6 +15,13 @@ export class PlaySessionService {
   private readonly currentState = signal<PlaySessionState | null>(null);
 
   readonly state = this.currentState.asReadonly();
+
+  private readonly turnPending = signal(false);
+  private readonly turnErrorMessage = signal('');
+  readonly sending = this.turnPending.asReadonly();
+  readonly turnError = this.turnErrorMessage.asReadonly();
+
+  constructor(private readonly api: ApiService) {}
 
   acceptStart(response: StartResponseDto): boolean {
     if (
@@ -35,6 +46,64 @@ export class PlaySessionService {
 
     this.currentState.set({ sessionId, snapshot: null });
   }
+
+  async submit(rawMessage: string): Promise<boolean> {
+    const session = this.currentState();
+    const message = rawMessage.trim();
+
+    if (!session || !message || this.sending() ||  session.blockedReason || session.snapshot?.finished) {
+        return false;
+    }
+
+    this.turnPending.set(true);
+    this.turnErrorMessage.set('');
+
+    try {
+        const snapshot = await firstValueFrom(this.api.turn(session.sessionId, { message }));
+
+        if (this.currentState() !== session) {
+        return false;
+        }
+
+        if (!this.isValidSnapshot(snapshot)) {
+        this.turnErrorMessage.set('A szerver érvénytelen választ adott.');
+        return false;
+        }
+
+        this.currentState.set({ sessionId: session.sessionId, snapshot });
+        return true;
+    } catch (error: unknown) {
+        if (this.currentState() !== session) {
+            return false;
+        }
+
+        if (error instanceof HttpErrorResponse) {
+            const code = error.error?.code;
+
+            if (error.status === 404 && code === 'SESSION_NOT_FOUND') {
+            this.currentState.set({ ...session, blockedReason: 'missing' });
+            this.turnErrorMessage.set('A szerver nem találja ezt a munkamenetet.');
+            return false;
+            }
+
+            if (error.status === 409 && code === 'SESSION_FINISHED') {
+            this.currentState.set({ ...session, blockedReason: 'finished' });
+            this.turnErrorMessage.set('A szerver szerint ez a játék már véget ért.');
+            return false;
+            }
+
+            if (error.status === 422 && code === 'UNKNOWN_INTENT') {
+            this.turnErrorMessage.set('Próbáld másképp megfogalmazni, mit szeretnél tenni.');
+            return false;
+            }
+        }
+
+        this.turnErrorMessage.set('Az üzenet feldolgozása sikertelen. Próbáld újra.');
+        return false;
+    }finally {
+        this.turnPending.set(false);
+    }
+}
 
   private isValidSnapshot(response: TurnResponseDto): boolean {
     return (

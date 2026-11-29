@@ -38,6 +38,7 @@ body {
   grid-template-rows: 5fr 1fr;
   gap: 16px;
   min-height: 0;
+  min-width: 0;
 }
 
 /* Jobb oszlop */
@@ -83,9 +84,9 @@ h3 {
   overflow: hidden;
 
   resize: none;
-  background: #f9fafc;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   font-size: 13px;
   line-height: 1.4;
@@ -94,9 +95,10 @@ h3 {
 }
 
 .editorShell:focus-within {
-  outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(79,110,247,0.15);
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
 }
 
 .editorHost {
@@ -145,6 +147,15 @@ h3 {
   padding-left: 16px;
   overflow: auto;
   min-height: 0;
+}
+
+.diag-list li {
+  margin-block: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.diag-list button {
+  margin-inline-start: 0.5rem;
 }
 
 .err { color: #b00020; }
@@ -210,6 +221,10 @@ input {
 
   cursor: pointer;
   transition: background 0.2s, transform 0.05s, opacity 0.2s;
+}
+
+.diagnosticsPanel {
+  color: var(--app-ink);
 }
 
 .btn.primary:hover { background: var(--primary-hover); }

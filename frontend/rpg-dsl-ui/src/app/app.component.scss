@@ -1,0 +1,23 @@
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--app-border);
+}
+
+nav a {
+  color: var(--app-ink);
+  text-decoration: none;
+}
+
+nav a:hover,
+nav a.active {
+  color: var(--app-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+main {
+  padding: 1.5rem;
+}
