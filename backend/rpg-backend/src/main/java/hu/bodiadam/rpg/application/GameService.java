@@ -1,6 +1,11 @@
 package hu.bodiadam.rpg.application;
 
 import hu.bodiadam.rpg.api.DslValidationService;
+import hu.bodiadam.rpg.application.intent.IntentClassificationRequest;
+import hu.bodiadam.rpg.application.intent.IntentOption;
+import hu.bodiadam.rpg.application.intent.IntentSelectionResult;
+import hu.bodiadam.rpg.application.intent.IntentSelectionService;
+import hu.bodiadam.rpg.dsl.model.scene.SceneDefinition;
 import hu.bodiadam.rpg.engine.EngineResult;
 import hu.bodiadam.rpg.engine.GameEngine;
 import hu.bodiadam.rpg.runtime.GameSession;
@@ -28,6 +33,12 @@ public class GameService {
 
     @NonNull
     private final GameSessionStore sessionStore;
+
+    @NonNull
+    private final IntentSelectionService intentSelectionService;
+
+    private static final String CLARIFICATION_OUTPUT = "I could not determine the intended action. Please rephrase your request.";
+
 
     public StartGameResult start(String source) {
         if (source == null || source.isBlank()) {
@@ -65,17 +76,36 @@ public class GameService {
     }
 
     public TurnResult submitTurn(UUID sessionId, String message) {
-        return executeIntent(sessionId, message);
+        if (sessionId == null) throw new IllegalArgumentException("sessionId must not be null");
+        if (message == null || message.isBlank()) throw new IllegalArgumentException("Message must not be null or blank");
+
+        var snapshot = readSession(sessionId);
+        if (snapshot.state().finished()) throw new GameApplicationException(GameErrorCode.SESSION_FINISHED, "Session is finished: " + snapshot.id(), List.of());
+
+        var scene = resolveCurrentScene(snapshot);
+        var options = scene.intents().stream()
+                .map(intent -> new IntentOption(intent.name(), intent.description())).toList();
+
+        if (options.isEmpty()) {
+            throw new IllegalStateException("Non-terminal scene has no available intents: " + scene.name());
+        }
+
+        var selection = intentSelectionService.select(new IntentClassificationRequest(message, options));
+
+        if (selection.status() != IntentSelectionResult.Status.MATCHED) {
+            return clarification(readSession(sessionId), TurnResult.Status.CLARIFICATION);
+        }
+
+        return commitIntent(sessionId, selection.selectedIntent().orElseThrow().name(), scene.name());
     }
 
     public TurnResult executeIntent(UUID sessionId, String intentName) {
-        if (sessionId == null) {
-            throw new IllegalArgumentException("sessionId must not be null");
-        }
-        if (intentName == null || intentName.isBlank()) {
-            throw new IllegalArgumentException("intentName must not be null or blank");
-        }
+        if (sessionId == null) throw new IllegalArgumentException("sessionId must not be null");
+        if (intentName == null || intentName.isBlank()) throw new IllegalArgumentException("Intent name must not be null or blank");
+        return commitIntent(sessionId, intentName, null);
+    }
 
+    private TurnResult commitIntent(UUID sessionId, String intentName, String expectedSceneName) {
         var engineResult = new AtomicReference<EngineResult>();
         var updaterEntered = new AtomicBoolean();
         GameSession committed;
@@ -84,12 +114,11 @@ public class GameService {
             committed = sessionStore.update(sessionId, session -> {
                 updaterEntered.set(true);
 
-                if (session.state().finished()) {
-                    throw new GameApplicationException(
-                            GameErrorCode.SESSION_FINISHED,
-                            "Session is finished: " + sessionId,
-                            List.of());
+                if (expectedSceneName != null && !expectedSceneName.equals(session.state().currentSceneName())) {
+                    return session;
                 }
+
+                if (session.state().finished()) throw new GameApplicationException(GameErrorCode.SESSION_FINISHED, "Session is finished: " + session.id(), List.of());
 
                 EngineResult result;
                 try {
@@ -113,11 +142,56 @@ public class GameService {
         }
 
         var result = engineResult.get();
-        var state = committed.state();
+        if (result == null) {
+            return clarification(readSession(sessionId), TurnResult.Status.STALE_CONTEXT);
+        }
 
+        var state = committed.state();
         return new TurnResult(
+                TurnResult.Status.EXECUTED,
                 result.outputs(),
                 toAvailableIntents(result),
+                state.currentSceneName(),
+                state.inventory(),
+                state.finished());
+    }
+
+    private GameSession readSession(UUID sessionId) {
+        return sessionStore.findById(sessionId)
+                .orElseThrow(() ->  new GameApplicationException(GameErrorCode.SESSION_NOT_FOUND, "Session not found: " + sessionId, List.of()));
+    }
+
+    private static SceneDefinition resolveCurrentScene(GameSession session) {
+        var state = session.state();
+        var matchingScenes = session.definition().world().scenes().stream()
+                .filter(scene -> state.currentSceneName().equals(scene.name()))
+                .toList();
+
+        if (matchingScenes.size() != 1) {
+            throw new IllegalStateException("Expected exactly one current scene: " + state.currentSceneName());
+        }
+
+        var scene = matchingScenes.getFirst();
+        if (scene.endScene() != state.finished()) {
+            throw new IllegalStateException("Finished flag disagrees with current scene: " + scene.name());
+        }
+
+        return scene;
+    }
+
+    private static TurnResult clarification(GameSession session, TurnResult.Status status) {
+        var state = session.state();
+        var scene = resolveCurrentScene(session);
+
+        List<AvailableIntentResult> availableIntents = state.finished() ?
+                List.of()
+                :
+                scene.intents().stream().map(intent -> new AvailableIntentResult(intent.name(), intent.description())).toList();
+
+        return new TurnResult(
+                status,
+                List.of(CLARIFICATION_OUTPUT),
+                availableIntents,
                 state.currentSceneName(),
                 state.inventory(),
                 state.finished());
