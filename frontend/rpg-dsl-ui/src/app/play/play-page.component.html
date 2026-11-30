@@ -1,0 +1,84 @@
+<h1>Játék</h1>
+
+@if (session.state(); as state) {
+<div class="playLayout">
+    <section #gameLog class="gameLog" aria-label="Történet" tabindex="0" (scroll)="rememberLogPosition(gameLog)">
+        @for (entry of state.log; track entry.id) {
+        @switch (entry.kind) {
+        @case ('scene') {
+        <h2>{{ entry.text }}</h2>
+        }
+        @case ('player') {
+        <div class="gameLine">
+            <strong class="speaker player">Te:</strong>
+            <p>{{ entry.text }}</p>
+        </div>
+        }
+        @case ('output') {
+        <div class="gameLine">
+            @if (parseDialogue(entry.text); as dialogue) {
+            <strong class="speaker">{{ dialogue.speaker }}:</strong>
+            <p>{{ dialogue.text }}</p>
+            } @else {
+            <p>{{ entry.text }}</p>
+            }
+        </div>
+        }
+        }
+        }
+
+        @if (!state.snapshot && !state.blockedReason) {
+        <p>A játékállás az első üzenetedre érkező válasz után jelenik meg.</p>
+        }
+    </section>
+
+    <aside class="gameSidebar" aria-labelledby="inventory-heading">
+        <h2 id="inventory-heading">Tárgykészlet</h2>
+
+        @if (state.snapshot; as snapshot) {
+        <p><strong>Aktuális jelenet:</strong> {{ snapshot.currentSceneName }}</p>
+        @if (snapshot.inventory.length > 0) {
+        <ul>
+            @for (item of snapshot.inventory; track item.itemName) {
+            <li>{{ item.itemName }} × {{ item.quantity }}</li>
+            }
+        </ul>
+        } @else {
+        <p>Nincs nálad tárgy.</p>
+        }
+
+        @if (!snapshot.finished && !state.blockedReason && snapshot.availableIntents.length > 0) {
+        <details>
+            <summary>Mit tehetek?</summary>
+            <ul>
+                @for (intent of snapshot.availableIntents; track intent.name) {
+                <li>{{ intent.description }}</li>
+                }
+            </ul>
+        </details>
+        }
+        } @else {
+        <p>A tárgykészlet még nem érhető el.</p>
+        }
+    </aside>
+</div>
+
+@if (session.turnError(); as error) {
+<p role="alert">{{ error }}</p>
+}
+@if (state.blockedReason) {
+<p><a routerLink="/play">Vissza a munkamenetekhez</a></p>
+<p><a routerLink="/editor">Új játék indítása</a></p>
+} @else if (state.snapshot?.finished) {
+<p role="status">A játék véget ért.</p>
+<p><a routerLink="/play">Vissza a munkamenetekhez</a></p>
+} @else {
+<form class="turnForm" (ngSubmit)="submit()">
+    <label for="player-message">Mit teszel?</label>
+    <input id="player-message" name="message" type="text" [(ngModel)]="message" [readOnly]="session.sending()" />
+    <button type="submit" [disabled]="!canSubmit">
+        {{ session.sending() ? 'Küldés…' : 'Küldés' }}
+    </button>
+</form>
+}
+}
