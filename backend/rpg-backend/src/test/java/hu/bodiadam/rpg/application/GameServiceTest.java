@@ -2,24 +2,47 @@ package hu.bodiadam.rpg.application;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.*;
 
 import hu.bodiadam.rpg.api.DslValidationService;
 import hu.bodiadam.rpg.api.ValidationOutcome;
+import hu.bodiadam.rpg.application.intent.IntentClassification;
+import hu.bodiadam.rpg.application.intent.IntentClassificationRequest;
+import hu.bodiadam.rpg.application.intent.IntentClassifier;
+import hu.bodiadam.rpg.application.intent.IntentClassifierException;
+import hu.bodiadam.rpg.application.intent.IntentClassifierFailure;
+import hu.bodiadam.rpg.application.intent.IntentOption;
+import hu.bodiadam.rpg.application.intent.IntentSelectionService;
 import hu.bodiadam.rpg.dsl.model.intent.IntentDefinition;
 import hu.bodiadam.rpg.dsl.parser.DslParserFacade;
 import hu.bodiadam.rpg.dsl.validation.Diagnostic;
 import hu.bodiadam.rpg.dsl.validation.DiagnosticSeverity;
-import hu.bodiadam.rpg.engine.*;
+import hu.bodiadam.rpg.engine.ActionExecutor;
+import hu.bodiadam.rpg.engine.ConditionEvaluator;
+import hu.bodiadam.rpg.engine.EngineResult;
+import hu.bodiadam.rpg.engine.ExpressionEvaluator;
+import hu.bodiadam.rpg.engine.GameEngine;
 import hu.bodiadam.rpg.runtime.GameSession;
 import hu.bodiadam.rpg.runtime.GameSessionStore;
 import hu.bodiadam.rpg.runtime.GameState;
 import hu.bodiadam.rpg.runtime.GameStateFactory;
 import java.lang.reflect.RecordComponent;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Random;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -45,21 +68,104 @@ class GameServiceTest {
             }
             """;
 
+    private static final String EXACT_TURN_SOURCE = """
+            vars { hp: 7 }
+            world {
+                scenes {
+                    scene entrance {
+                        description: "Entrance"
+                        intents {
+                            intent train { description: "Train" }
+                        }
+                        on train chance 100 {
+                            success {
+                                add 2 to hp
+                                narrate "Trained."
+                            }
+                            fail {}
+                        }
+                    }
+                }
+            }
+            """;
+
+    private static final String CLASSIFICATION_SOURCE = """
+            items {
+                stackable item GoldCoin { description: "A gold coin" }
+            }
+            start {
+                give 2 GoldCoin
+            }
+            world {
+                scenes {
+                    scene entrance {
+                        description: "Entrance"
+                        intents {
+                            intent train { description: "Train at the gate" }
+                            intent go_hall { description: "Go to the hall" }
+                        }
+                        on train chance 100 {
+                            success {
+                                consume 1 GoldCoin
+                                narrate "You train."
+                            }
+                            fail {}
+                        }
+                        on go_hall chance 100 {
+                            success {
+                                consume 1 GoldCoin
+                                go to hall
+                            }
+                            fail {}
+                        }
+                    }
+                    scene hall {
+                        description: "Hall"
+                        intents {
+                            intent wait_here { description: "Wait in the hall" }
+                        }
+                        on wait_here chance 100 { success {} fail {} }
+                    }
+                }
+            }
+            """;
+
+    private static final String FINISHED_SOURCE = """
+            world {
+                scenes {
+                    scene ending { description: "The end" end scene }
+                }
+            }
+            """;
+
+    private static final String CLARIFICATION_OUTPUT =
+            "I could not determine the intended action. Please rephrase your request.";
+
+    private static final List<IntentOption> ENTRANCE_OPTIONS = List.of(
+            new IntentOption("train", "Train at the gate"),
+            new IntentOption("go_hall", "Go to the hall"));
+
+    private static final List<AvailableIntentResult> ENTRANCE_INTENTS = List.of(
+            new AvailableIntentResult("train", "Train at the gate"),
+            new AvailableIntentResult("go_hall", "Go to the hall"));
+
+    private static final List<AvailableIntentResult> HALL_INTENTS = List.of(
+            new AvailableIntentResult("wait_here", "Wait in the hall"));
+
     private final DslValidationService validationService = mock(DslValidationService.class);
     private final GameEngine gameEngine = mock(GameEngine.class);
     private final GameSessionStore sessionStore = mock(GameSessionStore.class);
+    private final IntentSelectionService selectionService = mock(IntentSelectionService.class);
     private final GameService service = new GameService(
-            validationService, gameEngine, sessionStore);
-
-    private final varFixture fixture = new varFixture();
+            validationService, gameEngine, sessionStore, selectionService);
 
     @Test
     void startRejectsNullOrBlankSourceBeforeValidation() {
-        assertThrows(IllegalArgumentException.class, () -> service.start(null));
-        assertThrows(IllegalArgumentException.class, () -> service.start(""));
-        assertThrows(IllegalArgumentException.class, () -> service.start(" \t\n"));
+        for (String source : new String[] {null, "", " \t\n"}) {
+            assertThrows(IllegalArgumentException.class, () -> service.start(source));
+        }
 
-        verifyNoInteractions(validationService, gameEngine, sessionStore);
+        verifyNoInteractions(validationService, gameEngine, sessionStore, selectionService);
     }
 
     @Test
@@ -70,32 +176,32 @@ class GameServiceTest {
         when(validationService.validate(SOURCE))
                 .thenReturn(ValidationOutcome.invalid(List.of(diagnostic)));
 
-        var error = assertThrows(
-                GameApplicationException.class,
-                () -> service.start(SOURCE));
+        var error = assertThrows(GameApplicationException.class, () -> service.start(SOURCE));
 
         assertEquals(GameErrorCode.INVALID_DSL, error.errorCode());
         assertEquals(List.of(diagnostic), error.diagnostics());
         verify(validationService).validate(SOURCE);
-        verifyNoInteractions(gameEngine, sessionStore);
+        verifyNoMoreInteractions(validationService);
+        verifyNoInteractions(gameEngine, sessionStore, selectionService);
     }
 
     @Test
     void startCallsValidationEngineAndSaveInOrder() {
-        stubSuccessfulStart(List.of());
+        var fixture = stubSuccessfulStart(List.of());
 
         service.start(SOURCE);
 
         var order = inOrder(validationService, gameEngine, sessionStore);
         order.verify(validationService).validate(SOURCE);
-        order.verify(gameEngine).start(same(fixture.definition));
+        order.verify(gameEngine).start(same(fixture.session().definition()));
         order.verify(sessionStore).create(any(GameSession.class));
         verifyNoMoreInteractions(validationService, gameEngine, sessionStore);
+        verifyNoInteractions(selectionService);
     }
 
     @Test
     void startPersistsUuidDefinitionAndEngineState() {
-        stubSuccessfulStart(List.of());
+        var fixture = stubSuccessfulStart(List.of());
 
         var result = service.start(SOURCE);
 
@@ -105,8 +211,8 @@ class GameServiceTest {
 
         assertNotNull(saved.id());
         assertEquals(saved.id(), result.sessionId());
-        assertSame(fixture.definition, saved.definition());
-        assertSame(fixture.state, saved.state());
+        assertSame(fixture.session().definition(), saved.definition());
+        assertSame(fixture.result().state(), saved.state());
     }
 
     @Test
@@ -118,9 +224,9 @@ class GameServiceTest {
         var result = service.start(SOURCE);
 
         diagnostics.clear();
+
         assertEquals(List.of("First output", "Second output"), result.outputs());
-        assertEquals(
-                List.of(
+        assertEquals(List.of(
                         new AvailableIntentResult("look", "Look around"),
                         new AvailableIntentResult("wait_here", "Wait here")),
                 result.availableIntents());
@@ -142,8 +248,7 @@ class GameServiceTest {
         var result = service.start(SOURCE);
 
         assertEquals(
-                List.of(
-                        "sessionId", "outputs", "availableIntents", "currentSceneName",
+                List.of("sessionId", "outputs", "availableIntents", "currentSceneName",
                         "inventory", "finished", "diagnostics"),
                 Arrays.stream(result.getClass().getRecordComponents())
                         .map(RecordComponent::getName)
@@ -152,29 +257,28 @@ class GameServiceTest {
 
     @Test
     void startDoesNotReturnResultWhenSaveNewFails() {
-        stubSuccessfulStart(List.of());
+        var fixture = stubSuccessfulStart(List.of());
         var failure = new IllegalStateException("Store rejected session");
         doThrow(failure).when(sessionStore).create(any(GameSession.class));
 
-        var thrown = assertThrows(IllegalStateException.class, () -> service.start(SOURCE));
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> service.start(SOURCE)));
 
-        assertSame(failure, thrown);
         var order = inOrder(validationService, gameEngine, sessionStore);
         order.verify(validationService).validate(SOURCE);
-        order.verify(gameEngine).start(same(fixture.definition));
+        order.verify(gameEngine).start(same(fixture.session().definition()));
         order.verify(sessionStore).create(any(GameSession.class));
         verifyNoMoreInteractions(validationService, gameEngine, sessionStore);
     }
 
     @Test
     void startDoesNotPersistWhenEngineFails() {
-        stubSuccessfulStart(List.of());
+        var fixture = stubSuccessfulStart(List.of());
         var failure = new IllegalStateException("Engine start failed");
-        when(gameEngine.start(same(fixture.definition))).thenThrow(failure);
+        doThrow(failure).when(gameEngine).start(same(fixture.session().definition()));
 
         assertSame(failure, assertThrows(IllegalStateException.class, () -> service.start(SOURCE)));
 
-        verifyNoInteractions(sessionStore);
+        verifyNoInteractions(sessionStore, selectionService);
     }
 
     @Test
@@ -204,7 +308,7 @@ class GameServiceTest {
     void executeIntentRejectsNullSessionIdBeforeStoreCall() {
         assertThrows(IllegalArgumentException.class, () -> service.executeIntent(null, "train"));
 
-        verifyNoInteractions(validationService, gameEngine, sessionStore);
+        verifyNoInteractions(validationService, gameEngine, sessionStore, selectionService);
     }
 
     @Test
@@ -215,46 +319,36 @@ class GameServiceTest {
             assertThrows(IllegalArgumentException.class, () -> service.executeIntent(id, name));
         }
 
-        verifyNoInteractions(validationService, gameEngine, sessionStore);
+        verifyNoInteractions(validationService, gameEngine, sessionStore, selectionService);
     }
 
     @Test
     void executeIntentMapsUnknownSessionToApplicationError() {
         var id = UUID.randomUUID();
         var store = new GameSessionStore();
-        var turnService = new GameService(validationService, gameEngine, store);
+        var turnService = new GameService(validationService, gameEngine, store, selectionService);
 
-        var error = assertThrows(
-                GameApplicationException.class, () -> turnService.executeIntent(id, "train"));
+        var error = assertThrows(GameApplicationException.class,
+                () -> turnService.executeIntent(id, "train"));
 
         assertEquals(GameErrorCode.SESSION_NOT_FOUND, error.errorCode());
         assertTrue(error.diagnostics().isEmpty());
         assertTrue(store.findById(id).isEmpty());
-        verifyNoInteractions(validationService, gameEngine);
+        verifyNoInteractions(validationService, gameEngine, selectionService);
     }
 
     @Test
     void executeIntentRejectsFinishedSessionBeforeEngineCall() {
-        var fixture = new TurnFixture();
-        var definition = new DslParserFacade().parse("""
-            world {
-                scenes {
-                    scene ending { description: "The end" end scene }
-                }
-            }
-            """);
-        var session = new GameSession(
-                UUID.randomUUID(), definition, new GameStateFactory().create(definition));
-        fixture.store.create(session);
-        var turnService = new GameService(validationService, gameEngine, fixture.store);
+        var store = new GameSessionStore();
+        var finished = createSession(newEngine(), store, FINISHED_SOURCE);
+        var turnService = new GameService(validationService, gameEngine, store, selectionService);
 
-        var error = assertThrows(
-                GameApplicationException.class,
-                () -> turnService.executeIntent(session.id(), "train"));
+        var error = assertThrows(GameApplicationException.class,
+                () -> turnService.executeIntent(finished.id(), "train"));
 
         assertEquals(GameErrorCode.SESSION_FINISHED, error.errorCode());
-        assertSame(session, fixture.store.findById(session.id()).orElseThrow());
-        verifyNoInteractions(validationService, gameEngine);
+        assertSame(finished, store.findById(finished.id()).orElseThrow());
+        verifyNoInteractions(validationService, gameEngine, selectionService);
     }
 
     @Test
@@ -263,30 +357,24 @@ class GameServiceTest {
         var session = fixture.newSession();
         var expected = fixture.engine.executeIntent(session.definition(), session.state(), "train");
 
-        when(sessionStore.update(
-                org.mockito.ArgumentMatchers.eq(session.id()),
-                org.mockito.ArgumentMatchers.<Function<GameSession, GameSession>>any()))
+        when(sessionStore.update(eq(session.id()), any()))
                 .thenAnswer(invocation -> {
                     verifyNoInteractions(gameEngine);
                     Function<GameSession, GameSession> updater = invocation.getArgument(1);
                     return updater.apply(session);
                 });
 
-        when(gameEngine.executeIntent(
-                same(session.definition()), same(session.state()), org.mockito.ArgumentMatchers.eq("train")))
+        when(gameEngine.executeIntent(same(session.definition()), same(session.state()), eq("train")))
                 .thenReturn(expected);
 
         var turn = service.executeIntent(session.id(), "train");
 
+        assertEquals(TurnResult.Status.EXECUTED, turn.status());
         assertEquals(List.of("Trained."), turn.outputs());
-        verify(sessionStore).update(
-                org.mockito.ArgumentMatchers.eq(session.id()),
-                org.mockito.ArgumentMatchers.<Function<GameSession, GameSession>>any());
-        verify(sessionStore, never()).findById(any(UUID.class));
-        verify(gameEngine).executeIntent(
-                same(session.definition()), same(session.state()), org.mockito.ArgumentMatchers.eq("train"));
+        verify(sessionStore).update(eq(session.id()), any());
+        verify(gameEngine).executeIntent(same(session.definition()), same(session.state()), eq("train"));
         verifyNoMoreInteractions(sessionStore, gameEngine);
-        verifyNoInteractions(validationService);
+        verifyNoInteractions(validationService, selectionService);
     }
 
     @Test
@@ -297,6 +385,7 @@ class GameServiceTest {
         var result = fixture.service.executeIntent(session.id(), "train");
         var committed = fixture.store.findById(session.id()).orElseThrow();
 
+        assertNotSame(session, committed);
         assertEquals(session.id(), committed.id());
         assertSame(session.definition(), committed.definition());
         assertEquals(7, session.state().variables().get("hp"));
@@ -304,6 +393,7 @@ class GameServiceTest {
         assertThrows(UnsupportedOperationException.class,
                 () -> committed.state().variables().put("hp", 99));
 
+        assertEquals(TurnResult.Status.EXECUTED, result.status());
         assertEquals(List.of("Trained."), result.outputs());
         assertEquals(List.of(new AvailableIntentResult("train", "Train")), result.availableIntents());
         assertEquals("entrance", result.currentSceneName());
@@ -312,6 +402,7 @@ class GameServiceTest {
         assertThrows(UnsupportedOperationException.class, () -> result.outputs().clear());
         assertThrows(UnsupportedOperationException.class, () -> result.availableIntents().clear());
         assertThrows(UnsupportedOperationException.class, () -> result.inventory().put("Coin", 1));
+        verifyNoInteractions(selectionService);
     }
 
     @Test
@@ -354,8 +445,7 @@ class GameServiceTest {
         var fixture = new TurnFixture();
         var session = fixture.newSession();
 
-        var error = assertThrows(
-                GameApplicationException.class,
+        var error = assertThrows(GameApplicationException.class,
                 () -> fixture.service.executeIntent(session.id(), "Train"));
 
         assertEquals(GameErrorCode.UNKNOWN_INTENT, error.errorCode());
@@ -366,37 +456,273 @@ class GameServiceTest {
     void engineFailureDoesNotReplaceExistingSession() {
         var fixture = new TurnFixture();
         var session = fixture.newSession();
-        var turnService = new GameService(validationService, gameEngine, fixture.store);
+        var turnService = new GameService(
+                validationService, gameEngine, fixture.store, selectionService);
 
         for (var failure : List.of(
                 new IllegalStateException("Invalid engine state"),
                 new IllegalArgumentException("Invalid action operand"),
                 new NoSuchElementException("Missing engine value"))) {
 
-            doThrow(failure).when(gameEngine).executeIntent(session.definition(), session.state(), "train");
+            doThrow(failure).when(gameEngine)
+                    .executeIntent(session.definition(), session.state(), "train");
 
-            var thrown = assertThrows(
-                    RuntimeException.class, () -> turnService.executeIntent(session.id(), "train"));
+            var thrown = assertThrows(RuntimeException.class,
+                    () -> turnService.executeIntent(session.id(), "train"));
 
             assertSame(failure, thrown);
             assertSame(session, fixture.store.findById(session.id()).orElseThrow());
         }
     }
 
-    private void stubSuccessfulStart(List<Diagnostic> diagnostics) {
-        var outcome = ValidationOutcome.valid(diagnostics, fixture.definition, "compiled context");
-        assertFalse(outcome.hasErrors(), "Successful fixture must not contain errors");
-        when(validationService.validate(SOURCE)).thenReturn(outcome);
-        when(gameEngine.start(same(fixture.definition))).thenReturn(fixture.result);
+    @Test
+    void classifiesOnlyCurrentSceneIntentsBeforeExecutingTurn() {
+        var fixture = new ClassificationTurnFixture(
+                request -> new IntentClassification("train", 0.90, Map.of()));
+        var original = fixture.session;
+        var expected = fixture.realEngine.executeIntent(
+                original.definition(), original.state(), "train");
+
+        var result = fixture.service.submitTurn(original.id(), "Edzeni szeretnék.");
+
+        assertEquals(List.of(new IntentClassificationRequest("Edzeni szeretnék.", ENTRANCE_OPTIONS)),
+                fixture.requests);
+
+        var committed = fixture.store.findById(original.id()).orElseThrow();
+        assertNotSame(original, committed);
+        assertEquals(original.id(), committed.id());
+        assertSame(original.definition(), committed.definition());
+        assertEquals(expected.state(), committed.state());
+        assertEquals(Map.of("GoldCoin", 2), original.state().inventory());
+        assertEquals("entrance", original.state().currentSceneName());
+        assertEquals(Map.of("GoldCoin", 1), committed.state().inventory());
+
+        assertEquals(TurnResult.Status.EXECUTED, result.status());
+        assertEquals(expected.outputs(), result.outputs());
+        assertEquals(expected.state().currentSceneName(), result.currentSceneName());
+        assertEquals(expected.state().inventory(), result.inventory());
+        assertEquals(expected.finished(), result.finished());
+        assertEquals(expected.availableIntents().stream()
+                        .map(intent -> new AvailableIntentResult(intent.name(), intent.description()))
+                        .toList(),
+                result.availableIntents());
+
+        verify(fixture.engine).executeIntent(
+                same(original.definition()), same(original.state()), eq("train"));
+        verify(fixture.store).update(eq(original.id()), any());
     }
 
-    private static final class varFixture {
-        private final hu.bodiadam.rpg.dsl.model.GameDefinition definition =
-                new DslParserFacade().parse(SOURCE);
+    @Test
+    void doesNotCallClassifierForUnknownSession() {
+        var fixture = new ClassificationTurnFixture(
+                request -> fail("Classifier must not run for an unknown session"));
 
-        private final GameState state = createState();
+        var error = assertThrows(GameApplicationException.class,
+                () -> fixture.service.submitTurn(UUID.randomUUID(), "Edzeni szeretnék."));
 
-        private final EngineResult result = new EngineResult(
+        assertEquals(GameErrorCode.SESSION_NOT_FOUND, error.errorCode());
+        assertTrue(fixture.requests.isEmpty());
+        verifyNoInteractions(fixture.engine);
+        verify(fixture.store, never()).update(any(), any());
+    }
+
+    @Test
+    void doesNotCallClassifierForFinishedSession() {
+        var fixture = new ClassificationTurnFixture(
+                request -> fail("Classifier must not run for a finished session"));
+        var finished = createSession(fixture.realEngine, fixture.store, FINISHED_SOURCE);
+
+        var error = assertThrows(GameApplicationException.class,
+                () -> fixture.service.submitTurn(finished.id(), "Menjünk tovább."));
+
+        assertEquals(GameErrorCode.SESSION_FINISHED, error.errorCode());
+        assertTrue(fixture.requests.isEmpty());
+        assertSame(finished, fixture.store.findById(finished.id()).orElseThrow());
+        verifyNoInteractions(fixture.engine);
+        verify(fixture.store, never()).update(any(), any());
+    }
+
+    @Test
+    void returnsClarificationWithoutUpdatingStateForNoMatch() {
+        assertUnchangedClarification(new ClassificationTurnFixture(
+                request -> noMatch()));
+    }
+
+    @Test
+    void returnsClarificationWithoutUpdatingStateForLowConfidence() {
+        assertUnchangedClarification(new ClassificationTurnFixture(
+                request -> new IntentClassification("train", 0.40, Map.of())));
+    }
+
+    @Test
+    void returnsClarificationWithoutUpdatingStateForProviderFailure() {
+        assertUnchangedClarification(new ClassificationTurnFixture(request -> {
+            throw new IntentClassifierException(
+                    IntentClassifierFailure.UNAVAILABLE, "Provider unavailable");
+        }));
+    }
+
+    @Test
+    void clarificationUsesLatestStateWhenAnotherTurnCommitsDuringClassification() {
+        var duringClassification = new AtomicReference<Runnable>();
+        var fixture = new ClassificationTurnFixture(request -> {
+            duringClassification.get().run();
+            return noMatch();
+        });
+        var original = fixture.session;
+        var competingCommit = new AtomicReference<GameSession>();
+
+        duringClassification.set(() -> {
+            fixture.service.executeIntent(original.id(), "go_hall");
+            competingCommit.set(fixture.store.findById(original.id()).orElseThrow());
+        });
+
+        var result = fixture.service.submitTurn(original.id(), "Valami mást szeretnék.");
+
+        assertEquals(TurnResult.Status.CLARIFICATION, result.status());
+        assertEquals(List.of(CLARIFICATION_OUTPUT), result.outputs());
+        assertEquals(List.of(new IntentClassificationRequest(
+                "Valami mást szeretnék.", ENTRANCE_OPTIONS)), fixture.requests);
+        assertHallSnapshot(result);
+
+        assertNotNull(competingCommit.get());
+        assertSame(competingCommit.get(), fixture.store.findById(original.id()).orElseThrow());
+        assertEquals("entrance", original.state().currentSceneName());
+        assertEquals(Map.of("GoldCoin", 2), original.state().inventory());
+
+        verify(fixture.store).update(eq(original.id()), any());
+        verify(fixture.engine).executeIntent(
+                same(original.definition()), same(original.state()), eq("go_hall"));
+        verifyNoMoreInteractions(fixture.engine);
+    }
+
+    @Test
+    void doesNotForwardPlayerMessageDirectlyToEngine() {
+        var fixture = new ClassificationTurnFixture(
+                request -> new IntentClassification("train", 0.90, Map.of()));
+        var original = fixture.session;
+        String message = "Gyakorolnék egy kicsit az őrrel.";
+
+        fixture.service.submitTurn(original.id(), message);
+
+        assertEquals(message, fixture.requests.getFirst().message());
+        verify(fixture.engine).executeIntent(
+                same(original.definition()), same(original.state()), eq("train"));
+        verifyNoMoreInteractions(fixture.engine);
+    }
+
+    @Test
+    void returnsStaleContextWhenAnotherTurnChangesSceneDuringClassification() {
+        String message = "Edzeni szeretnék.";
+        var duringClassification = new AtomicReference<Runnable>();
+        var fixture = new ClassificationTurnFixture(request -> {
+            if (message.equals(request.message())) {
+                duringClassification.get().run();
+                return new IntentClassification("train", 0.99, Map.of());
+            }
+
+            return new IntentClassification("wait_here", 0.99, Map.of());
+        });
+
+        var original = fixture.session;
+        var competingCommit = new AtomicReference<GameSession>();
+        var worker = Executors.newSingleThreadExecutor();
+
+        try {
+            duringClassification.set(() -> {
+                var future = worker.submit(() -> {
+                    fixture.service.executeIntent(original.id(), "go_hall");
+                    return fixture.store.findById(original.id()).orElseThrow();
+                });
+
+                try {
+                    competingCommit.set(future.get(5, TimeUnit.SECONDS));
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError("Test interrupted", exception);
+                } catch (ExecutionException | TimeoutException exception) {
+                    throw new AssertionError(
+                            "Competing turn must commit before the classifier returns", exception);
+                }
+            });
+
+            var stale = fixture.service.submitTurn(original.id(), message);
+
+            assertEquals(TurnResult.Status.STALE_CONTEXT, stale.status());
+            assertEquals(List.of(CLARIFICATION_OUTPUT), stale.outputs());
+            assertHallSnapshot(stale);
+            assertEquals(List.of(new IntentClassificationRequest(message, ENTRANCE_OPTIONS)),
+                    fixture.requests);
+
+            var committed = competingCommit.get();
+            assertNotNull(committed);
+            assertSame(committed, fixture.store.findById(original.id()).orElseThrow());
+            assertEquals("entrance", original.state().currentSceneName());
+            assertEquals(Map.of("GoldCoin", 2), original.state().inventory());
+
+            verify(fixture.engine).executeIntent(
+                    same(original.definition()), same(original.state()), eq("go_hall"));
+            verifyNoMoreInteractions(fixture.engine);
+
+            var retry = fixture.service.submitTurn(original.id(), "Itt várok.");
+
+            assertEquals(TurnResult.Status.EXECUTED, retry.status());
+            assertHallSnapshot(retry);
+            assertEquals(2, fixture.requests.size());
+            assertEquals(new IntentClassificationRequest(
+                            "Itt várok.", List.of(new IntentOption("wait_here", "Wait in the hall"))),
+                    fixture.requests.get(1));
+
+            verify(fixture.engine).executeIntent(
+                    same(committed.definition()), same(committed.state()), eq("wait_here"));
+            verifyNoMoreInteractions(fixture.engine);
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    private static void assertUnchangedClarification(ClassificationTurnFixture fixture) {
+        var original = fixture.session;
+
+        var result = fixture.service.submitTurn(original.id(), "Nem egyértelmű üzenet");
+
+        assertEquals(TurnResult.Status.CLARIFICATION, result.status());
+        assertEquals(List.of(CLARIFICATION_OUTPUT), result.outputs());
+        assertEquals(1, fixture.requests.size());
+        assertEquals("entrance", result.currentSceneName());
+        assertEquals(Map.of("GoldCoin", 2), result.inventory());
+        assertEquals(ENTRANCE_INTENTS, result.availableIntents());
+        assertFalse(result.finished());
+        assertSame(original, fixture.store.findById(original.id()).orElseThrow());
+
+        verify(fixture.store, never()).update(any(), any());
+        verifyNoInteractions(fixture.engine);
+    }
+
+    private static void assertHallSnapshot(TurnResult result) {
+        assertEquals("hall", result.currentSceneName());
+        assertEquals(Map.of("GoldCoin", 1), result.inventory());
+        assertEquals(HALL_INTENTS, result.availableIntents());
+        assertFalse(result.finished());
+    }
+
+    private static IntentClassification noMatch() {
+        return new IntentClassification(
+                IntentClassificationRequest.NO_MATCH_TOKEN, 0.99, Map.of());
+    }
+
+    private StartFixture stubSuccessfulStart(List<Diagnostic> diagnostics) {
+        var definition = new DslParserFacade().parse(SOURCE);
+        var base = new GameStateFactory().create(definition);
+        var state = new GameState(
+                base.currentSceneName(),
+                base.variables(),
+                Map.of("GoldCoin", 3),
+                base.itemStates(),
+                base.actorStates(),
+                base.finished());
+
+        var result = new EngineResult(
                 state,
                 List.of("First output", "Second output"),
                 List.of(
@@ -404,61 +730,66 @@ class GameServiceTest {
                         new IntentDefinition("wait_here", "Wait here")),
                 false);
 
-        private GameState createState() {
-            var base = new GameStateFactory().create(definition);
+        var outcome = ValidationOutcome.valid(diagnostics, definition, "compiled context");
+        assertFalse(outcome.hasErrors(), "Successful fixture must not contain errors");
 
-            return new GameState(
-                    base.currentSceneName(),
-                    base.variables(),
-                    Map.of("GoldCoin", 3),
-                    base.itemStates(),
-                    base.actorStates(),
-                    base.finished());
-        }
+        when(validationService.validate(SOURCE)).thenReturn(outcome);
+        when(gameEngine.start(same(definition))).thenReturn(result);
+
+        return new StartFixture(new GameSession(UUID.randomUUID(), definition, state), result);
+    }
+
+    private static GameEngine newEngine() {
+        var random = new Random(0);
+        var expressions = new ExpressionEvaluator();
+        var conditions = new ConditionEvaluator(expressions);
+        var actions = new ActionExecutor(expressions, conditions, random);
+
+        return new GameEngine(new GameStateFactory(), actions, conditions, random);
+    }
+
+    private static GameSession createSession(
+            GameEngine engine, GameSessionStore store, String source) {
+        var definition = new DslParserFacade().parse(source);
+        var session = new GameSession(
+                UUID.randomUUID(), definition, engine.start(definition).state());
+        store.create(session);
+        return session;
+    }
+
+    private record StartFixture(GameSession session, EngineResult result) {
     }
 
     private final class TurnFixture {
+
         private final GameSessionStore store = new GameSessionStore();
-        private final GameEngine engine;
-        private final GameService service;
-
-        private TurnFixture() {
-            var random = new Random(0);
-            var expressions = new ExpressionEvaluator();
-            var conditions = new ConditionEvaluator(expressions);
-            var actions = new ActionExecutor(expressions, conditions, random);
-
-            engine = new GameEngine(new GameStateFactory(), actions, conditions, random);
-            service = new GameService(validationService, engine, store);
-        }
+        private final GameEngine engine = newEngine();
+        private final GameService service = new GameService(
+                validationService, engine, store, selectionService);
 
         private GameSession newSession() {
-            var definition = new DslParserFacade().parse("""
-                vars { hp: 7 }
-                world {
-                    scenes {
-                        scene entrance {
-                            description: "Entrance"
-                            intents {
-                                intent train { description: "Train" }
-                            }
-                            on train chance 100 {
-                                success {
-                                    add 2 to hp
-                                    narrate "Trained."
-                                }
-                                fail {}
-                            }
-                        }
-                    }
-                }
-                """);
-
-            var initial = engine.start(definition);
-            var session = new GameSession(UUID.randomUUID(), definition, initial.state());
-            store.create(session);
-            return session;
+            return createSession(engine, store, EXACT_TURN_SOURCE);
         }
     }
-    
+
+    private final class ClassificationTurnFixture {
+
+        private final List<IntentClassificationRequest> requests = new ArrayList<>();
+        private final GameSessionStore store = spy(new GameSessionStore());
+        private final GameEngine realEngine = newEngine();
+        private final GameEngine engine = spy(realEngine);
+        private final GameService service;
+        private final GameSession session;
+
+        private ClassificationTurnFixture(IntentClassifier fake) {
+            var selection = new IntentSelectionService(request -> {
+                requests.add(request);
+                return fake.classify(request);
+            }, 0.75);
+
+            service = new GameService(validationService, engine, store, selection);
+            session = createSession(realEngine, store, CLASSIFICATION_SOURCE);
+            clearInvocations(store);
+        }
+    }
 }
