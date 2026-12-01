@@ -9,11 +9,15 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 final class IntentProviderSupport {
+
+    private static final Logger log = LoggerFactory.getLogger(IntentProviderSupport.class);
 
     private IntentProviderSupport() {
     }
@@ -42,14 +46,22 @@ final class IntentProviderSupport {
             Thread.currentThread().interrupt();
             throw new IntentClassifierException(INTERRUPTED, provider + " request was interrupted");
         } catch (IOException exception) {
+            log.warn("{} request failed: {}", provider, exception.toString());
             throw new IntentClassifierException(UNAVAILABLE,
                     provider + " request failed (" + exception.getClass().getSimpleName() + ")");
         }
 
         if (response.statusCode() != 200) {
+            log.warn("{} returned HTTP {}: {}", provider, response.statusCode(), abbreviate(response.body()));
             throw new IntentClassifierException(UNAVAILABLE, provider + " returned HTTP " + response.statusCode());
         }
+        log.info("{} responded HTTP 200: {}", provider, abbreviate(response.body()));
         return readJson(mapper, response.body(), provider);
+    }
+
+    private static String abbreviate(String body) {
+        if (body == null) return "";
+        return body.length() <= 1000 ? body : body.substring(0, 1000) + "...";
     }
 
     static JsonNode readJson(ObjectMapper mapper, String body, String provider) throws IntentClassifierException {
