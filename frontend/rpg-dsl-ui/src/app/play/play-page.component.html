@@ -1,6 +1,24 @@
 <h1>Játék</h1>
 
 @if (session.state(); as state) {
+@if (state.snapshot && !state.blockedReason) {
+@if (showSaveSessionForm) {
+<form (ngSubmit)="saveSessionName(state.sessionId)">
+    <label for="session-name">Mentés neve</label>
+    <input id="session-name" name="sessionName" type="text" [(ngModel)]="sessionName" />
+    <button type="submit" [disabled]="!sessionName.trim()">Mentés névvel</button>
+    <button type="button" (click)="showSaveSessionForm = false">Mégse</button>
+</form>
+} @else {
+<button type="button" (click)="openSaveSessionForm(state.sessionId)">
+    Mentés
+</button>
+}
+
+@if (saveSessionStatus) {
+<p role="status">{{ saveSessionStatus }}</p>
+}
+}
 <div class="playLayout">
     <section #gameLog class="gameLog" aria-label="Történet" tabindex="0" (scroll)="rememberLogPosition(gameLog)">
         @for (entry of state.log; track entry.id) {

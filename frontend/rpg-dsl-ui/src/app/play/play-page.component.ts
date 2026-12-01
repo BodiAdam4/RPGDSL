@@ -11,6 +11,8 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PlaySessionService } from './play-session.service';
 import { parseDialogue } from './game-output-view';
+import { normalizeSessionId } from './session-id';
+import { RememberedSessionsService } from './remembered-sessions.service';
 
 @Component({
   selector: 'app-play-page',
@@ -26,6 +28,10 @@ export class PlayPageComponent {
 
   private readonly injector = inject(Injector);
   private followLog = true;
+  private readonly rememberedSessions = inject(RememberedSessionsService);
+  showSaveSessionForm = false;
+  sessionName = '';
+  saveSessionStatus = '';
 
   constructor(
     route: ActivatedRoute,
@@ -40,6 +46,9 @@ export class PlayPageComponent {
       if (this.session.state()?.sessionId !== sessionId) {
         this.message = '';
         this.followLog = true;
+        this.showSaveSessionForm = false;
+        this.sessionName = '';
+        this.saveSessionStatus = '';
       }
 
       this.session.openSession(sessionId);
@@ -51,7 +60,7 @@ export class PlayPageComponent {
 
     return (
       state !== null &&
-      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(state.sessionId) &&
+      normalizeSessionId(state.sessionId) !== null &&
       !state.blockedReason &&
       !state.snapshot?.finished &&
       !this.session.sending() &&
@@ -92,5 +101,31 @@ export class PlayPageComponent {
     const distanceFromBottom =
       log.scrollHeight - log.scrollTop - log.clientHeight;
     this.followLog = distanceFromBottom <= 32;
+  }
+  openSaveSessionForm(sessionId: string): void {
+    const id = normalizeSessionId(sessionId);
+    const saved = this.rememberedSessions
+      .sessions()
+      .find((session) => session.id === id);
+
+    this.sessionName = saved?.name ?? '';
+    this.saveSessionStatus = '';
+    this.showSaveSessionForm = true;
+  }
+  saveSessionName(sessionId: string): void {
+    const name = this.sessionName.trim();
+    const id = normalizeSessionId(sessionId);
+
+    if (!name || id === null) {
+      return;
+    }
+
+    const saved = this.rememberedSessions.remember(id, name);
+    this.saveSessionStatus = saved
+      ? `Mentve „${name}” néven.`
+      : `„${name}” ebben a fülben megjegyezve. A böngésző nem tudta tartósan menteni.`;
+
+    this.showSaveSessionForm = false;
+    this.sessionName = '';
   }
 }

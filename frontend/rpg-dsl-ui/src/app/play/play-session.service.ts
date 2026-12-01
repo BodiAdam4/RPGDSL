@@ -3,6 +3,7 @@ import { StartResponseDto, TurnResponseDto } from '../api.types';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../api.service';
 import { HttpErrorResponse } from '@angular/common/http';
+import { RememberedSessionsService } from './remembered-sessions.service';
 
 interface PlaySessionState {
   sessionId: string;
@@ -29,7 +30,10 @@ export class PlaySessionService {
   readonly turnError = this.turnErrorMessage.asReadonly();
   private nextLogId = 0;
 
-  constructor(private readonly api: ApiService) {}
+  constructor(
+    private readonly api: ApiService,
+    private readonly rememberedSessions: RememberedSessionsService,
+  ) {}
 
   acceptStart(response: StartResponseDto): boolean {
     if (
@@ -48,6 +52,7 @@ export class PlaySessionService {
         ...response.outputs.map((text) => this.createLogEntry('output', text)),
       ],
     });
+    this.rememberedSessions.remember(response.sessionId);
     return true;
   }
 
@@ -105,6 +110,7 @@ export class PlaySessionService {
         snapshot,
         log,
       });
+      this.rememberedSessions.remember(session.sessionId);
       return true;
     } catch (error: unknown) {
       if (this.currentState() !== session) {

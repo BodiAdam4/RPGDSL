@@ -1,0 +1,28 @@
+<h1>Munkamenet megnyitása</h1>
+
+<form (ngSubmit)="openSession()">
+    <label for="session-id">Munkamenet-azonosító</label>
+    <input id="session-id" name="sessionId" type="text" [(ngModel)]="sessionIdInput" (ngModelChange)="error = ''"
+        [attr.aria-invalid]="error ? 'true' : null" autocomplete="off" spellcheck="false" />
+    <button type="submit">Megnyitás</button>
+</form>
+
+@if (error) {
+<p role="alert">{{ error }}</p>
+}
+
+<h2>Megjegyzett munkamenetek</h2>
+
+<ul>
+    @for (session of rememberedSessions.sessions(); track session.id) {
+    <li>
+        <a [routerLink]="['/play', session.id]">{{ session.name || session.id }}</a>
+        <button type="button" (click)="rememberedSessions.remove(session.id)">
+            Eltávolítás
+        </button>
+    </li>
+    } @empty {
+    <li>Még nincs megjegyzett munkamenet.</li>
+    }
+</ul>
+<p><a routerLink="/editor">Új játék indítása</a></p>
