@@ -1,6 +1,10 @@
 <h1>Játék</h1>
+@if (invalidSessionId) {
+<p role="alert">Érvénytelen munkamenet-azonosító.</p>
+<p><a routerLink="/play">Vissza a munkamenetekhez</a></p>
+}
 
-@if (session.state(); as state) {
+@if (displayedSession; as state) {
 @if (state.snapshot && !state.blockedReason) {
 @if (showSaveSessionForm) {
 <form (ngSubmit)="saveSessionName(state.sessionId)">

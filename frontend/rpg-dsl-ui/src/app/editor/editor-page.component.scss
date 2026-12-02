@@ -22,8 +22,7 @@ body {
 
 .layout {
   display: grid;
-  /* DSL legyen szélesebb, chat keskenyebb */
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 
   height: 100vh;
@@ -39,13 +38,6 @@ body {
   gap: 16px;
   min-height: 0;
   min-width: 0;
-}
-
-/* Jobb oszlop */
-.rightCol {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
 }
 
 .panel {
@@ -161,27 +153,6 @@ h3 {
 .err { color: #b00020; }
 .warn { color: #a36a00; }
 .info { color: #0b5cab; }
-
-/* Chat */
-.chat {
-  flex: 1 1 auto;
-  min-height: 0;
-
-  background: #fafbff;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 10px;
-  overflow: auto;
-}
-
-.msg {
-  padding: 8px 12px;
-  border-radius: 10px;
-  margin-bottom: 6px;
-}
-
-.msg.user { background: var(--chat-user); }
-.msg.system { background: var(--chat-system); }
 
 .from {
   display: inline-block;

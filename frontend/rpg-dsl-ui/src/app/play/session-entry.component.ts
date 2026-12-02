@@ -9,6 +9,7 @@ import { RememberedSessionsService } from './remembered-sessions.service';
   standalone: true,
   imports: [FormsModule, RouterLink],
   templateUrl: './session-entry.component.html',
+  styleUrl: './session-entry.component.scss',
 })
 export class SessionEntryComponent {
   sessionIdInput = '';

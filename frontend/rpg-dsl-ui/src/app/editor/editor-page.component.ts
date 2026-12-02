@@ -8,7 +8,6 @@ import {
   ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
 import { Compartment,EditorState } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
@@ -23,13 +22,7 @@ import {
 } from '@codemirror/view';
 import { ApiService } from '../api.service';
 import { finalize } from 'rxjs';
-import {
-  ApiErrorDto,
-  AvailableIntentDto,
-  DiagnosticDto,
-  InventoryEntryDto,
-  TurnResponseDto
-} from '../api.types';
+import { DiagnosticDto } from '../api.types';
 import { EditorDraftService } from './editor-draft.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -39,12 +32,10 @@ import { diagnosticOffset } from './editor-diagnostics';
 import { linter, setDiagnostics } from '@codemirror/lint';
 import type { Diagnostic as EditorDiagnostic } from '@codemirror/lint';
 
-type ChatMsg = { from: 'user' | 'system'; text: string };
-
 @Component({
   selector: 'app-editor-page',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule],
   templateUrl: './editor-page.component.html',
   styleUrl: './editor-page.component.scss'
 })
@@ -54,12 +45,6 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
   diagnostics: DiagnosticDto[] = [];
   validating = false;
   starting = false;
-  sending = false;
-  sessionId: string | null = null;
-  currentSceneName: string | null = null;
-  inventory: InventoryEntryDto[] = [];
-  availableIntents: AvailableIntentDto[] = [];
-  finished = false;
   private readonly router = inject(Router);
   private readonly playSession = inject(PlaySessionService);
   private readonly destroyRef = inject(DestroyRef);
@@ -89,19 +74,12 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
 }
 
   get canStart(): boolean {
-    return this.hasValidationResult
-      && !this.diagnostics.some(diagnostic => diagnostic.severity === 'ERROR')
-      && !this.validating
-      && !this.starting
-      && !this.sending;
-  }
+  return this.hasValidationResult
+    && !this.diagnostics.some(diagnostic => diagnostic.severity === 'ERROR')
+    && !this.validating
+    && !this.starting;
+}
 
-  get canSend(): boolean {
-    return this.sessionId !== null && !this.finished && !this.starting && !this.sending;
-  }
-
-  chatInput = '';
-  chat: ChatMsg[] = [];
   private editorView?: EditorView;
 
   constructor(private api: ApiService, private draftService: EditorDraftService) {}
@@ -256,40 +234,6 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
       });
   }
 
-  send(): void {
-    const sessionId = this.sessionId;
-    const message = this.chatInput.trim();
-    if (sessionId === null || !this.canSend || !message) {
-      return;
-    }
-
-    this.sending = true;
-    this.chat.push({ from: 'user', text: message });
-    this.chatInput = '';
-
-    this.api.turn(sessionId, { message })
-      .pipe(finalize(() => { this.sending = false; }))
-      .subscribe({
-        next: (response) => {
-          if (!this.applySnapshot(response)) {
-            this.appendOutputs(['A játék érvénytelen választ adott.']);
-            return;
-          }
-
-          this.appendOutputs(response.outputs);
-        },
-        error: (error: { status?: number; error?: ApiErrorDto } | null) => {
-          if (error?.status === 404 && error.error?.code === 'SESSION_NOT_FOUND') {
-            this.sessionId = null;
-            this.appendOutputs(['A játékmenet már nem érhető el. Indíts új játékot.']);
-            return;
-          }
-
-          this.appendOutputs(['Az üzenet feldolgozása sikertelen.']);
-        }
-      });
-  }
-
   severityClass(d: DiagnosticDto): string {
     return d.severity === 'ERROR' ? 'err' : d.severity === 'WARN' ? 'warn' : 'info';
   }
@@ -354,52 +298,6 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
     return Array.isArray(diagnostics) ? diagnostics : null;
   }
 
-  private extractErrorMessage(err: unknown): string {
-    const httpError = err as { error?: { message?: string }; message?: string };
-    return httpError?.error?.message ?? httpError?.message ?? String(err);
-  }
-
-  private resetSession(): void {
-    this.sessionId = null;
-    this.currentSceneName = null;
-    this.inventory = [];
-    this.availableIntents = [];
-    this.finished = false;
-    this.chatInput = '';
-    this.chat = [];
-  }
-
-  private applySnapshot(response: TurnResponseDto): boolean {
-    if (
-      !response ||
-      typeof response.currentSceneName !== 'string' ||
-      typeof response.finished !== 'boolean' ||
-      !Array.isArray(response.outputs) ||
-      !response.outputs.every((output) => typeof output === 'string') ||
-      !Array.isArray(response.inventory) ||
-      !response.inventory.every((entry) =>
-        typeof entry?.itemName === 'string' && typeof entry.quantity === 'number'
-      ) ||
-      !Array.isArray(response.availableIntents) ||
-      !response.availableIntents.every((intent) =>
-        typeof intent?.name === 'string' && typeof intent.description === 'string'
-      )
-    ) {
-      return false;
-    }
-
-    this.currentSceneName = response.currentSceneName;
-    this.inventory = response.inventory;
-    this.availableIntents = response.availableIntents;
-    this.finished = response.finished;
-    return true;
-  }
-
-  private appendOutputs(outputs: string[]): void {
-    for (const text of outputs) {
-      this.chat.push({ from: 'system', text });
-    }
-  }
   private setEditorReadOnly(readOnly: boolean): void {
     this.editorView?.dispatch({
       effects: this.editorAccess.reconfigure([

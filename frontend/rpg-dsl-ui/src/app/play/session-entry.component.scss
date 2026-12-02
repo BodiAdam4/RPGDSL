@@ -1,0 +1,46 @@
+.sessionPage {
+  max-width: 42rem;
+}
+
+.sessionLookup label {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+.sessionActions,
+.sessionList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.sessionActions input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+}
+
+.savedSessions {
+  margin-block: 1.5rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--app-border);
+}
+
+.sessionList {
+  list-style: none;
+  padding: 0;
+}
+
+.sessionList li {
+  justify-content: space-between;
+  padding-block: 0.75rem;
+  border-block-end: 1px solid var(--app-border);
+}
+
+.sessionList a {
+  min-width: 0;
+  color: var(--app-accent);
+  overflow-wrap: anywhere;
+}

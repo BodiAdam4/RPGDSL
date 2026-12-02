@@ -32,13 +32,16 @@ export class PlayPageComponent {
   showSaveSessionForm = false;
   sessionName = '';
   saveSessionStatus = '';
+  invalidSessionId = false;
 
   constructor(
     route: ActivatedRoute,
     readonly session: PlaySessionService,
   ) {
     route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
-      const sessionId = params.get('sessionId');
+      const sessionId = normalizeSessionId(params.get('sessionId') ?? '');
+      this.invalidSessionId = sessionId === null;
+
       if (sessionId === null) {
         return;
       }
@@ -56,7 +59,7 @@ export class PlayPageComponent {
   }
 
   get canSubmit(): boolean {
-    const state = this.session.state();
+    const state = this.displayedSession;
 
     return (
       state !== null &&
@@ -66,6 +69,10 @@ export class PlayPageComponent {
       !this.session.sending() &&
       this.message.trim().length > 0
     );
+  }
+
+  get displayedSession() {
+    return this.invalidSessionId ? null : this.session.state();
   }
 
   async submit(): Promise<void> {

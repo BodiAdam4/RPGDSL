@@ -38,22 +38,4 @@
       </ul>
     </div>
   </section>
-
-  <!-- RIGHT COLUMN -->
-  <section class="rightCol panel">
-    <h2>Chat</h2>
-
-    <div class="chat">
-      <div class="msg" *ngFor="let m of chat" [class.user]="m.from==='user'" [class.system]="m.from==='system'">
-        <span class="from">{{m.from}}:</span>
-        <span class="text">{{m.text}}</span>
-      </div>
-    </div>
-
-    <div class="input">
-      <input [(ngModel)]="chatInput" (keydown.enter)="send()" placeholder="Írj valamit..."
-        [disabled]="!canSend || sending" />
-      <button class="btn primary" (click)="send()" [disabled]="!canSend || sending">Send</button>
-    </div>
-  </section>
 </div>
