@@ -7,14 +7,14 @@
 @if (displayedSession; as state) {
 @if (state.snapshot && !state.blockedReason) {
 @if (showSaveSessionForm) {
-<form (ngSubmit)="saveSessionName(state.sessionId)">
+<form class="sessionSaveForm" (ngSubmit)="saveSessionName(state.sessionId)">
     <label for="session-name">Mentés neve</label>
     <input id="session-name" name="sessionName" type="text" [(ngModel)]="sessionName" />
     <button type="submit" [disabled]="!sessionName.trim()">Mentés névvel</button>
     <button type="button" (click)="showSaveSessionForm = false">Mégse</button>
 </form>
 } @else {
-<button type="button" (click)="openSaveSessionForm(state.sessionId)">
+<button class="saveTrigger" type="button" (click)="openSaveSessionForm(state.sessionId)">
     Mentés
 </button>
 }
@@ -28,7 +28,7 @@
         @for (entry of state.log; track entry.id) {
         @switch (entry.kind) {
         @case ('scene') {
-        <h2>{{ entry.text }}</h2>
+        <h2>{{ formatSceneName(entry.text) }}</h2>
         }
         @case ('player') {
         <div class="gameLine">
@@ -42,7 +42,7 @@
             <strong class="speaker">{{ dialogue.speaker }}:</strong>
             <p>{{ dialogue.text }}</p>
             } @else {
-            <p>{{ entry.text }}</p>
+            <p class="narration">{{ entry.text }}</p>
             }
         </div>
         }
@@ -58,7 +58,7 @@
         <h2 id="inventory-heading">Tárgykészlet</h2>
 
         @if (state.snapshot; as snapshot) {
-        <p><strong>Aktuális jelenet:</strong> {{ snapshot.currentSceneName }}</p>
+        <p><strong>Aktuális jelenet:</strong> {{ formatSceneName(snapshot.currentSceneName) }}</p>
         @if (snapshot.inventory.length > 0) {
         <ul>
             @for (item of snapshot.inventory; track item.itemName) {
@@ -98,7 +98,7 @@
 <form class="turnForm" (ngSubmit)="submit()">
     <label for="player-message">Mit teszel?</label>
     <input id="player-message" name="message" type="text" [(ngModel)]="message" [readOnly]="session.sending()" />
-    <button type="submit" [disabled]="!canSubmit">
+    <button class="btn primary" type="submit" [disabled]="!canSubmit">
         {{ session.sending() ? 'Küldés…' : 'Küldés' }}
     </button>
 </form>

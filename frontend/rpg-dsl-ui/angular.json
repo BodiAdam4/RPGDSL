@@ -27,6 +27,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "**/*",
+                "input": "rsc/images",
+                "output": "/images/"
               }
             ],
             "styles": ["src/styles.scss"],

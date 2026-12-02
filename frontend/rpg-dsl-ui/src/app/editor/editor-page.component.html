@@ -2,27 +2,22 @@
   <!-- LEFT COLUMN -->
   <section class="leftCol">
     <div class="panel">
-      <h2>DSL Editor</h2>
+      <header class="editorToolbar">
+        <h2>DSL Editor</h2>
+
+        <div class="buttons">
+          <button type="button" class="btn" (click)="validate()" [disabled]="validating || starting">Validate</button>
+          <button type="button" class="btn primary" (click)="start()" [disabled]="!canStart">Start</button>
+        </div>
+      </header>
 
       <div class="editorShell">
         <div #editorHost class="editorHost" aria-label="DSL editor"></div>
       </div>
 
-      <div class="buttons">
-        <details>
-          <summary>Első lépések</summary>
-          <ol>
-            <li>Szerkeszd a kódot.</li>
-            <li>Kattints a "Validate" gombra, és javítsd a jelzett hibákat.</li>
-            <li>Sikeres ellenőrzés után kattints a "Start" gombra.</li>
-          </ol>
-        </details>
-        <button class="btn primary" (click)="validate()" [disabled]="validating || starting">Validate</button>
-        <button class="btn primary" (click)="start()" [disabled]="!canStart">Start</button>
-        @if (startError) {
-        <p role="alert">{{ startError }}</p>
-        }
-      </div>
+      @if (startError) {
+      <p role="alert">{{ startError }}</p>
+      }
     </div>
 
     <div class="panel diagnosticsPanel">

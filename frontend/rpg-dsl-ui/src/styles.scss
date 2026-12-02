@@ -7,12 +7,67 @@
 
 body {
   margin: 0;
-  background: var(--app-bg);
+  min-height: 100dvh;
+  background-color: var(--app-bg);
+  background-image:
+    linear-gradient(rgb(244 245 247 / 78%), rgb(244 245 247 / 78%)),
+    url("/images/misty-forest-gate.png");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
   color: var(--app-ink);
   font-family: system-ui, sans-serif;
 }
 
 :where(a, button, summary):focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 3px;
+}
+
+:where(button, a.btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid #bca99d;
+  border-radius: 0.5rem;
+  background: #fffaf6;
+  color: #693b30;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+:where(button, a.btn):hover:not(:disabled) {
+  background: #f3e7df;
+  border-color: var(--app-accent);
+}
+
+:where(button, a.btn).primary {
+  background: var(--app-accent);
+  border-color: var(--app-accent);
+  color: #fff;
+}
+
+:where(button, a.btn).primary:hover:not(:disabled) {
+  background: #783023;
+  border-color: #783023;
+}
+
+button:disabled {
+  background: #ece7e3;
+  border-color: #d7cec8;
+  color: #716761;
+  cursor: default;
+}
+
+:where(button, a.btn):focus-visible {
   outline: 2px solid var(--app-accent);
   outline-offset: 3px;
 }

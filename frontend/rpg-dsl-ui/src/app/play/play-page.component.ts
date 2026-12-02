@@ -75,6 +75,10 @@ export class PlayPageComponent {
     return this.invalidSessionId ? null : this.session.state();
   }
 
+  formatSceneName(name: string): string {
+    return name.replace(/_+/g, ' ');
+  }
+
   async submit(): Promise<void> {
     if (!this.canSubmit) {
       return;
