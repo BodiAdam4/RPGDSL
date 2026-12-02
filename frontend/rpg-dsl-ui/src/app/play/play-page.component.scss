@@ -79,3 +79,41 @@
   outline: 2px solid var(--app-accent);
   outline-offset: 2px;
 }
+
+.sessionSaveForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-block-end: 1rem;
+}
+
+.sessionSaveForm input {
+  flex: 0 1 18rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+}
+
+.sessionSaveForm input:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
+}
+
+.saveTrigger {
+  margin-block-end: 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--app-accent);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--app-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gameLine p.narration {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid #bca99d;
+  color: #514840;
+  font-style: italic;
+}
