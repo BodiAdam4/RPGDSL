@@ -21,8 +21,8 @@ public class GeminiChatClient {
     private final String model;
 
     public GeminiChatClient(
-            @Value("${gemini.api.key}") String apiKey,
-            @Value("${gemini.model}") String model) {
+            @Value("${GEMINI_API_KEY:}") String apiKey,
+            @Value("${game.narration.model:gemini-3.5-flash-lite}") String model ){
         this.apiKey = apiKey;
         this.model = model;
     }
@@ -59,12 +59,34 @@ public class GeminiChatClient {
 
     private String buildRequestBody(String prompt) throws Exception {
         ObjectNode body = OBJECT_MAPPER.createObjectNode();
-        ObjectNode content = body.putArray("contents").addObject();
-        content.putArray("parts").addObject().put("text", prompt);
 
-        ObjectNode generationConfig = body.putObject("generationConfig");
-        generationConfig.put("temperature", 0.3d);
-        generationConfig.put("responseMimeType", "text/plain");
+        body.putObject("systemInstruction")
+                .putArray("parts").addObject()
+                .put("text", """
+                Rewrite each line in outputs in the language of the original text.
+                Use initPrompt and the scene, actor, and item descriptions for tone and background.
+                Use the original lines as the source of truth for actions, outcomes, speakers, and quantities.
+                Return a JSON object with an outputs array containing one rewritten line
+                for each original line, in the same order.
+                Preserve dialogue prefixes exactly, including the space after the colon.
+                Keep narration free of speaker prefixes and leave empty lines empty.
+                """);
+
+        body.putArray("contents").addObject()
+                .putArray("parts").addObject()
+                .put("text", prompt);
+
+        var config = body.putObject("generationConfig");
+        config.put("responseMimeType", "application/json");
+        config.putObject("thinkingConfig").put("thinkingLevel", "LOW");
+
+        var schema = config.putObject("responseJsonSchema");
+        schema.put("type", "object");
+        schema.putArray("required").add("outputs");
+
+        var outputs = schema.putObject("properties").putObject("outputs");
+        outputs.put("type", "array");
+        outputs.putObject("items").put("type", "string");
 
         return OBJECT_MAPPER.writeValueAsString(body);
     }

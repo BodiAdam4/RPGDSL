@@ -37,6 +37,8 @@ public class GameService {
     @NonNull
     private final IntentSelectionService intentSelectionService;
 
+    private final GameNarrator gameNarrator;
+
     private static final String CLARIFICATION_OUTPUT = "I could not determine the intended action. Please rephrase your request.";
 
 
@@ -65,9 +67,11 @@ public class GameService {
                 .map(intent -> new AvailableIntentResult(intent.name(), intent.description()))
                 .toList();
 
+        var narratedOutputs = gameNarrator.narrate(definition, state, state, engineResult.outputs());
+
         return new StartGameResult(
                 id,
-                engineResult.outputs(),
+                narratedOutputs,
                 availableIntents,
                 state.currentSceneName(),
                 state.inventory(),
@@ -107,6 +111,7 @@ public class GameService {
 
     private TurnResult commitIntent(UUID sessionId, String intentName, String expectedSceneName) {
         var engineResult = new AtomicReference<EngineResult>();
+        var previousSession = new AtomicReference<GameSession>();
         var updaterEntered = new AtomicBoolean();
         GameSession committed;
 
@@ -131,6 +136,7 @@ public class GameService {
                 }
 
                 var updated = new GameSession(session.id(), session.definition(), result.state());
+                previousSession.set(session);
                 engineResult.set(result);
                 return updated;
             });
@@ -147,9 +153,15 @@ public class GameService {
         }
 
         var state = committed.state();
+        var narratedOutputs = gameNarrator.narrate(
+                committed.definition(),
+                previousSession.get().state(),
+                state,
+                result.outputs());
+
         return new TurnResult(
                 TurnResult.Status.EXECUTED,
-                result.outputs(),
+                narratedOutputs,
                 toAvailableIntents(result),
                 state.currentSceneName(),
                 state.inventory(),
