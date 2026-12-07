@@ -81,7 +81,7 @@ const rpgDslLanguage = StreamLanguage.define<TokenizerState>({
       return 'number';
     }
 
-    if (stream.match(/^[a-zA-Z_][a-zA-Z0-9_]*/)) {
+    if (stream.match(/^[a-zA-Z_áéíóöőúüűÁÉÍÓÖŐÚÜŰ][a-zA-Z0-9_áéíóöőúüűÁÉÍÓÖŐÚÜŰ]*/)) {
       const word = stream.current();
 
       if (word === 'true' || word === 'false') {

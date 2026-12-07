@@ -6,10 +6,16 @@ import {
   inject,
   OnDestroy,
   ViewChild,
+  ChangeDetectorRef
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Compartment,EditorState } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { Compartment, EditorState, MapMode } from '@codemirror/state';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from '@codemirror/commands';
 import {
   drawSelection,
   dropCursor,
@@ -18,7 +24,7 @@ import {
   highlightActiveLineGutter,
   keymap,
   lineNumbers,
-  rectangularSelection
+  rectangularSelection,
 } from '@codemirror/view';
 import { ApiService } from '../api.service';
 import { finalize } from 'rxjs';
@@ -31,16 +37,18 @@ import { rpgDslHighlighting } from './rpg-dsl-language';
 import { diagnosticOffset } from './editor-diagnostics';
 import { linter, setDiagnostics } from '@codemirror/lint';
 import type { Diagnostic as EditorDiagnostic } from '@codemirror/lint';
+import type { ViewUpdate } from '@codemirror/view';
 
 @Component({
   selector: 'app-editor-page',
   standalone: true,
   imports: [CommonModule],
   templateUrl: './editor-page.component.html',
-  styleUrl: './editor-page.component.scss'
+  styleUrl: './editor-page.component.scss',
 })
 export class EditorPageComponent implements AfterViewInit, OnDestroy {
-  @ViewChild('editorHost', { static: true }) private editorHost?: ElementRef<HTMLDivElement>;
+  @ViewChild('editorHost', { static: true })
+  private editorHost?: ElementRef<HTMLDivElement>;
 
   diagnostics: DiagnosticDto[] = [];
   validating = false;
@@ -53,36 +61,48 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
   private validatedRevision: number | null = null;
   private readonly editorAccess = new Compartment();
   private validationFailed = false;
+  private readonly diagnosticPositions = new Map<DiagnosticDto, number>();
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   get hasValidationResult(): boolean {
-    return this.validatedRevision === this.sourceRevision;
-  }
+  return this.validatedRevision !== null;
+}
 
   get validationStatus(): string {
+  const previousList = this.diagnostics.length > 0
+    ? ' A lista az előző ellenőrzésből származik.'
+    : '';
+
   if (this.validating) {
-    return 'Ellenőrzés folyamatban…';
+    return 'Ellenőrzés folyamatban…' + previousList;
   }
   if (this.validationFailed) {
-    return 'Az ellenőrzés sikertelen. Próbáld újra.';
+    return 'Az ellenőrzés sikertelen. Próbáld újra.' + previousList;
   }
-  if (!this.hasValidationResult) {
-    return 'A kód még nincs ellenőrizve.';
+  if (this.validatedRevision !== this.sourceRevision) {
+    return 'Az aktuális kód még nincs ellenőrizve.' + previousList;
   }
 
-  const errors = this.diagnostics.filter(d => d.severity === 'ERROR').length;
+  const errors = this.diagnostics.filter((d) => d.severity === 'ERROR').length;
   return errors > 0 ? `Hibák száma: ${errors}.` : 'A kód érvényes.';
 }
 
   get canStart(): boolean {
-  return this.hasValidationResult
-    && !this.diagnostics.some(diagnostic => diagnostic.severity === 'ERROR')
-    && !this.validating
-    && !this.starting;
+  return (
+    this.validatedRevision === this.sourceRevision &&
+    !this.validationFailed &&
+    !this.diagnostics.some((diagnostic) => diagnostic.severity === 'ERROR') &&
+    !this.validating &&
+    !this.starting
+  );
 }
 
   private editorView?: EditorView;
 
-  constructor(private api: ApiService, private draftService: EditorDraftService) {}
+  constructor(
+    private api: ApiService,
+    private draftService: EditorDraftService,
+  ) {}
 
   get source(): string {
     return this.draftService.source;
@@ -105,11 +125,7 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
           EditorState.allowMultipleSelections.of(true),
           rectangularSelection(),
           highlightActiveLine(),
-          keymap.of([
-            indentWithTab,
-            ...defaultKeymap,
-            ...historyKeymap
-          ]),
+          keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
           ...rpgDslHighlighting,
           this.editorAccess.of([
@@ -118,41 +134,44 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
           ]),
           linter(null),
           EditorState.transactionExtender.of((transaction) =>
-            transaction.docChanged ? setDiagnostics(transaction.startState, []) : null,
+            transaction.docChanged
+              ? setDiagnostics(transaction.startState, [])
+              : null,
           ),
           EditorView.theme({
             '&': {
               height: '100%',
-              outline: 'none'
+              outline: 'none',
             },
             '.cm-gutters': {
               backgroundColor: '#f9fafc',
-              border: 'none'
+              border: 'none',
             },
             '.cm-content': {
-              padding: '12px 0'
+              padding: '12px 0',
             },
             '.cm-line': {
-              padding: '0 12px'
+              padding: '0 12px',
             },
             '.cm-scroller': {
-              fontFamily: 'inherit'
+              fontFamily: 'inherit',
             },
             '.cm-gutterElement': {
-              padding: '0 10px 0 12px'
-            }
+              padding: '0 10px 0 12px',
+            },
           }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               this.draftService.source = update.state.doc.toString();
               this.sourceRevision++;
-              this.diagnostics = [];
+              this.mapDiagnosticPositions(update);
               this.startError = '';
               this.validationFailed = false;
+              this.changeDetector.markForCheck();
             }
-          })
-        ]
-      })
+          }),
+        ],
+      }),
     });
   }
 
@@ -170,27 +189,29 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
 
     const revision = this.sourceRevision;
     this.validating = true;
-    this.validatedRevision = null;
-    this.diagnostics = [];
 
-    this.updateEditorDiagnostics([]);
-
-    this.api.validate({ source: this.source })
-        .pipe(
+    this.api
+      .validate({ source: this.source })
+      .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => { this.validating = false; }),
+        finalize(() => {
+          this.validating = false;
+          this.changeDetector.markForCheck();
+        }),
       )
       .subscribe({
         next: (response) => {
-          if (revision === this.sourceRevision) {
-            if (!Array.isArray(response?.diagnostics)) {
-              this.validationFailed = true;
-              return;
-            }
-            this.diagnostics = response.diagnostics;
-            this.validatedRevision = revision;
-            this.updateEditorDiagnostics(this.diagnostics);
+          if (revision !== this.sourceRevision) {
+            return;
           }
+
+          if (!Array.isArray(response?.diagnostics)) {
+            this.validationFailed = true;
+            return;
+          }
+
+          this.validatedRevision = revision;
+          this.applyValidationDiagnostics(response.diagnostics);
         },
         error: () => {
           if (revision === this.sourceRevision) {
@@ -201,16 +222,23 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
   }
 
   start(): void {
-    if (!this.canStart) { return; }
+    if (!this.canStart) {
+      return;
+    }
 
     this.starting = true;
     this.setEditorReadOnly(true);
     this.startError = '';
 
-    this.api.start({ source: this.source })
+    this.api
+      .start({ source: this.source })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => { this.starting = false; this.setEditorReadOnly(false); }),
+        finalize(() => {
+          this.starting = false;
+          this.setEditorReadOnly(false);
+          this.changeDetector.markForCheck();
+        }),
       )
       .subscribe({
         next: (response) => {
@@ -223,34 +251,32 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
         },
         error: (error: unknown) => {
           const diagnostics = this.extractDiagnostics(error);
-          if (diagnostics?.length) {
-            this.diagnostics = diagnostics;
-            this.updateEditorDiagnostics(diagnostics);
-            return;
-          }
-
-          this.startError = 'A játék indítása sikertelen.';
+          this.startError = diagnostics?.length
+            ? diagnostics.map((diagnostic) => diagnostic.message).join(' ')
+            : 'A játék indítása sikertelen.';
         },
       });
   }
 
   severityClass(d: DiagnosticDto): string {
-    return d.severity === 'ERROR' ? 'err' : d.severity === 'WARN' ? 'warn' : 'info';
+    return d.severity === 'ERROR'
+      ? 'err'
+      : d.severity === 'WARN'
+        ? 'warn'
+        : 'info';
   }
 
   canJumpToDiagnostic(diagnostic: DiagnosticDto): boolean {
-    const view = this.editorView;
-    return view !== undefined && diagnosticOffset(view.state.doc, diagnostic) !== null;
+    return (
+      this.editorView !== undefined && this.diagnosticPositions.has(diagnostic)
+    );
   }
 
   jumpToDiagnostic(diagnostic: DiagnosticDto): void {
     const view = this.editorView;
-    if (!view) {
-      return;
-    }
+    const position = this.diagnosticPositions.get(diagnostic);
 
-    const position = diagnosticOffset(view.state.doc, diagnostic);
-    if (position === null) {
+    if (!view || position === undefined) {
       return;
     }
 
@@ -261,7 +287,9 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
     view.focus();
   }
 
-  private updateEditorDiagnostics(diagnostics: DiagnosticDto[]): void {
+  private applyValidationDiagnostics(diagnostics: DiagnosticDto[]): void {
+    this.diagnostics = diagnostics;
+    this.diagnosticPositions.clear();
     const view = this.editorView;
     if (!view) {
       return;
@@ -272,7 +300,13 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
 
     for (const diagnostic of diagnostics) {
       const from = diagnosticOffset(doc, diagnostic);
-      if (from === null || diagnostic.code === 'VALIDATION_OK') {
+      if (from === null) {
+        continue;
+      }
+
+      this.diagnosticPositions.set(diagnostic, from);
+
+      if (diagnostic.code === 'VALIDATION_OK') {
         continue;
       }
 
@@ -283,9 +317,12 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
       marks.push({
         from,
         to: from + length,
-        severity: diagnostic.severity === 'ERROR' ? 'error'
-          : diagnostic.severity === 'WARN' ? 'warning'
-          : 'info',
+        severity:
+          diagnostic.severity === 'ERROR'
+            ? 'error'
+            : diagnostic.severity === 'WARN'
+              ? 'warning'
+              : 'info',
         message: diagnostic.message,
       });
     }
@@ -294,7 +331,8 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
   }
 
   private extractDiagnostics(err: unknown): DiagnosticDto[] | null {
-    const diagnostics = (err as { error?: { diagnostics?: DiagnosticDto[] } })?.error?.diagnostics;
+    const diagnostics = (err as { error?: { diagnostics?: DiagnosticDto[] } })
+      ?.error?.diagnostics;
     return Array.isArray(diagnostics) ? diagnostics : null;
   }
 
@@ -305,5 +343,28 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
         EditorView.editable.of(!readOnly),
       ]),
     });
+  }
+
+  private mapDiagnosticPositions(update: ViewUpdate): void {
+    for (const transaction of update.transactions) {
+      if (!transaction.docChanged) {
+        continue;
+      }
+
+      for (const [diagnostic, position] of this.diagnosticPositions) {
+        const mode =
+          position === transaction.startState.doc.length
+            ? MapMode.TrackBefore
+            : MapMode.TrackAfter;
+
+        const mapped = transaction.changes.mapPos(position, 1, mode);
+
+        if (mapped === null) {
+          this.diagnosticPositions.delete(diagnostic);
+        } else {
+          this.diagnosticPositions.set(diagnostic, mapped);
+        }
+      }
+    }
   }
 }

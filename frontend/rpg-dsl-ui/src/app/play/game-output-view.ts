@@ -1,5 +1,5 @@
 export function parseDialogue(output: string): { speaker: string; text: string } | null {
-  const match = /^([a-zA-Z_][a-zA-Z0-9_]*): ([\s\S]+)$/.exec(output);
+  const match = /^([a-zA-Z_áéíóöőúüűÁÉÍÓÖŐÚÜŰ][a-zA-Z0-9_áéíóöőúüűÁÉÍÓÖŐÚÜŰ]*): ([\s\S]+)$/.exec(output);
 
   if (!match) {
     return null;
