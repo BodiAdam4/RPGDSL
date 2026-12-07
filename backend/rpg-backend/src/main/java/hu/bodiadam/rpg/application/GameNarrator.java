@@ -21,7 +21,7 @@ public class GameNarrator {
     public GameNarrator(
             ObjectMapper mapper,
             GeminiChatClient gemini,
-            @Value("${game.narration.enabled:false}") boolean enabled
+            @Value("${game.narration.enabled}") boolean enabled
     ) {
         this.mapper = mapper;
         this.gemini = gemini;
