@@ -22,11 +22,20 @@ public class IntentProviderConfiguration {
 
     @Bean
     IntentClassifier intentClassifier(@Qualifier("intentHttpClient") HttpClient httpClient, ObjectMapper objectMapper, Environment environment) {
-        String provider = environment.getProperty("game.intent.provider", "gemini");
+        String provider = environment.getRequiredProperty("game.intent.provider");
         return switch (provider) {
-            case "gemini" -> new GeminiIntentClassifier(httpClient, objectMapper, environment.getProperty("game.intent.gemini.api-key", ""));
-            case "jev" -> new JevIntentClassifier(httpClient, objectMapper, environment.getProperty("game.intent.jev.api-key", ""));
+            case "gemini" -> new GeminiIntentClassifier(
+                    httpClient,
+                    objectMapper,
+                    environment.getRequiredProperty("game.intent.gemini.api-key"),
+                    environment.getRequiredProperty("game.intent.gemini.model"));
+            case "jev" -> new JevIntentClassifier(
+                    httpClient,
+                    objectMapper,
+                    environment.getRequiredProperty("game.intent.jev.api-key"),
+                    environment.getRequiredProperty("game.intent.jev.model"));
             default -> throw new IllegalArgumentException("Unsupported game.intent.provider: " + provider + ". Expected gemini or jev.");
         };
+
     }
 }

@@ -14,7 +14,6 @@ import tools.jackson.databind.ObjectMapper;
 public final class JevIntentClassifier implements IntentClassifier {
 
     private static final String PROVIDER = "TypeSafe Jev";
-    private static final String MODEL = "jev-1.14.0";
     private static final URI ENDPOINT = URI.create("https://api.typesafe.ai/v1/systemone");
     private static final Duration TIMEOUT = Duration.ofSeconds(60);
     private static final String QUESTION = "intent";
@@ -23,11 +22,13 @@ public final class JevIntentClassifier implements IntentClassifier {
     private final HttpClient httpClient;
     private final ObjectMapper mapper;
     private final String apiKey;
+    private final String model;
 
-    public JevIntentClassifier(HttpClient httpClient, ObjectMapper mapper, String apiKey) {
+    public JevIntentClassifier(HttpClient httpClient, ObjectMapper mapper, String apiKey, String model) {
         this.httpClient = httpClient;
         this.mapper = mapper;
         this.apiKey = apiKey;
+        this.model = model;
     }
 
     @Override
@@ -39,7 +40,7 @@ public final class JevIntentClassifier implements IntentClassifier {
         }
 
         var payload = Map.of(
-                "model", MODEL,
+                "model", model,
                 "state", Map.of("message", request.message()),
                 "questions", Map.of(QUESTION, Map.of(
                         "type", "choice",
