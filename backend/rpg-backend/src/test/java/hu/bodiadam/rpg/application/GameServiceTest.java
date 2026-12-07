@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.ObjectMapper;
 
 class GameServiceTest {
 
@@ -138,8 +139,7 @@ class GameServiceTest {
             }
             """;
 
-    private static final String CLARIFICATION_OUTPUT =
-            "I could not determine the intended action. Please rephrase your request.";
+    private static final String CLARIFICATION_OUTPUT = "Sajnos ezt nem értettem. Kérlek, nézd meg a „Mit tehetek?” gombbal a rendelkezésre álló lehetőségeket, majd fogalmazd meg újra, mit szeretnél tenni!";
 
     private static final List<IntentOption> ENTRANCE_OPTIONS = List.of(
             new IntentOption("train", "Train at the gate"),
@@ -156,8 +156,9 @@ class GameServiceTest {
     private final GameEngine gameEngine = mock(GameEngine.class);
     private final GameSessionStore sessionStore = mock(GameSessionStore.class);
     private final IntentSelectionService selectionService = mock(IntentSelectionService.class);
+    private final GameNarrator narrator = new GameNarrator(new ObjectMapper(), null,false);
     private final GameService service = new GameService(
-            validationService, gameEngine, sessionStore, selectionService);
+            validationService, gameEngine, sessionStore, selectionService, narrator);
 
     @Test
     void startRejectsNullOrBlankSourceBeforeValidation() {
@@ -326,7 +327,7 @@ class GameServiceTest {
     void executeIntentMapsUnknownSessionToApplicationError() {
         var id = UUID.randomUUID();
         var store = new GameSessionStore();
-        var turnService = new GameService(validationService, gameEngine, store, selectionService);
+        var turnService = new GameService(validationService, gameEngine, store, selectionService, narrator);
 
         var error = assertThrows(GameApplicationException.class,
                 () -> turnService.executeIntent(id, "train"));
@@ -341,7 +342,8 @@ class GameServiceTest {
     void executeIntentRejectsFinishedSessionBeforeEngineCall() {
         var store = new GameSessionStore();
         var finished = createSession(newEngine(), store, FINISHED_SOURCE);
-        var turnService = new GameService(validationService, gameEngine, store, selectionService);
+        var narrator = new GameNarrator(new ObjectMapper(), null, false);
+        var turnService = new GameService(validationService, gameEngine, store, selectionService, narrator);
 
         var error = assertThrows(GameApplicationException.class,
                 () -> turnService.executeIntent(finished.id(), "train"));
@@ -457,7 +459,7 @@ class GameServiceTest {
         var fixture = new TurnFixture();
         var session = fixture.newSession();
         var turnService = new GameService(
-                validationService, gameEngine, fixture.store, selectionService);
+                validationService, gameEngine, fixture.store, selectionService, narrator);
 
         for (var failure : List.of(
                 new IllegalStateException("Invalid engine state"),
@@ -764,8 +766,8 @@ class GameServiceTest {
 
         private final GameSessionStore store = new GameSessionStore();
         private final GameEngine engine = newEngine();
-        private final GameService service = new GameService(
-                validationService, engine, store, selectionService);
+        private final GameNarrator narrator = new GameNarrator(new ObjectMapper(), null, false);
+        private final GameService service = new GameService(validationService, engine, store, selectionService, narrator);
 
         private GameSession newSession() {
             return createSession(engine, store, EXACT_TURN_SOURCE);
@@ -787,7 +789,7 @@ class GameServiceTest {
                 return fake.classify(request);
             }, 0.75);
 
-            service = new GameService(validationService, engine, store, selection);
+            service = new GameService(validationService, engine, store, selection, narrator);
             session = createSession(realEngine, store, CLASSIFICATION_SOURCE);
             clearInvocations(store);
         }
