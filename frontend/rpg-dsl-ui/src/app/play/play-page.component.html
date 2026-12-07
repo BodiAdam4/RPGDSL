@@ -10,8 +10,12 @@
 <form class="sessionSaveForm" (ngSubmit)="saveSessionName(state.sessionId)">
     <label for="session-name">Mentés neve</label>
     <input id="session-name" name="sessionName" type="text" [(ngModel)]="sessionName" />
-    <button type="submit" [disabled]="!sessionName.trim()">Mentés névvel</button>
-    <button type="button" (click)="showSaveSessionForm = false">Mégse</button>
+    <button type="submit" [disabled]="!sessionName.trim()">
+        Mentés névvel
+    </button>
+    <button type="button" (click)="showSaveSessionForm = false">
+        Mégse
+    </button>
 </form>
 } @else {
 <button class="saveTrigger" type="button" (click)="openSaveSessionForm(state.sessionId)">
@@ -27,16 +31,16 @@
     <section #gameLog class="gameLog" aria-label="Történet" tabindex="0" (scroll)="rememberLogPosition(gameLog)">
         @for (entry of state.log; track entry.id) {
         @switch (entry.kind) {
-        @case ('scene') {
+        @case ("scene") {
         <h2>{{ formatSceneName(entry.text) }}</h2>
         }
-        @case ('player') {
+        @case ("player") {
         <div class="gameLine">
             <strong class="speaker player">Te:</strong>
             <p>{{ entry.text }}</p>
         </div>
         }
-        @case ('output') {
+        @case ("output") {
         <div class="gameLine">
             @if (parseDialogue(entry.text); as dialogue) {
             <strong class="speaker">{{ dialogue.speaker }}:</strong>
@@ -58,7 +62,10 @@
         <h2 id="inventory-heading">Tárgykészlet</h2>
 
         @if (state.snapshot; as snapshot) {
-        <p><strong>Aktuális jelenet:</strong> {{ formatSceneName(snapshot.currentSceneName) }}</p>
+        <p>
+            <strong>Aktuális jelenet:</strong>
+            {{ formatSceneName(snapshot.currentSceneName) }}
+        </p>
         @if (snapshot.inventory.length > 0) {
         <ul>
             @for (item of snapshot.inventory; track item.itemName) {
@@ -69,7 +76,11 @@
         <p>Nincs nálad tárgy.</p>
         }
 
-        @if (!snapshot.finished && !state.blockedReason && snapshot.availableIntents.length > 0) {
+        @if (
+        !snapshot.finished &&
+        !state.blockedReason &&
+        snapshot.availableIntents.length > 0
+        ) {
         <details>
             <summary>Mit tehetek?</summary>
             <ul>
@@ -89,17 +100,28 @@
 <p role="alert">{{ error }}</p>
 }
 @if (state.blockedReason) {
-<p><a routerLink="/play">Vissza a munkamenetekhez</a></p>
-<p><a routerLink="/editor">Új játék indítása</a></p>
+<div class="sessionActions">
+    <button class="btn" type="button" routerLink="/play">
+        Vissza a munkamenetekhez
+    </button>
+    <button class="btn primary" type="button" routerLink="/editor">
+        Új játék indítása
+    </button>
+</div>
 } @else if (state.snapshot?.finished) {
 <p role="status">A játék véget ért.</p>
-<p><a routerLink="/play">Vissza a munkamenetekhez</a></p>
+
+<div class="sessionActions">
+    <button class="btn primary" type="button" routerLink="/play">
+        Vissza a munkamenetekhez
+    </button>
+</div>
 } @else {
 <form class="turnForm" (ngSubmit)="submit()">
     <label for="player-message">Mit teszel?</label>
     <input id="player-message" name="message" type="text" [(ngModel)]="message" [readOnly]="session.sending()" />
     <button class="btn primary" type="submit" [disabled]="!canSubmit">
-        {{ session.sending() ? 'Küldés…' : 'Küldés' }}
+        {{ session.sending() ? "Küldés…" : "Küldés" }}
     </button>
 </form>
 }

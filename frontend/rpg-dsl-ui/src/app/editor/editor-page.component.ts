@@ -70,21 +70,21 @@ export class EditorPageComponent implements AfterViewInit, OnDestroy {
 
   get validationStatus(): string {
   const previousList = this.diagnostics.length > 0
-    ? ' A lista az előző ellenőrzésből származik.'
+    ? ' The list of previous diagnostics is shown below.'
     : '';
 
   if (this.validating) {
-    return 'Ellenőrzés folyamatban…' + previousList;
+    return 'Validation in progress…' + previousList;
   }
   if (this.validationFailed) {
-    return 'Az ellenőrzés sikertelen. Próbáld újra.' + previousList;
+    return 'The validation failed. Please try again.' + previousList;
   }
   if (this.validatedRevision !== this.sourceRevision) {
-    return 'Az aktuális kód még nincs ellenőrizve.' + previousList;
+    return 'The current code has not been validated yet.' + previousList;
   }
 
   const errors = this.diagnostics.filter((d) => d.severity === 'ERROR').length;
-  return errors > 0 ? `Hibák száma: ${errors}.` : 'A kód érvényes.';
+  return errors > 0 ? `Number of errors: ${errors}.` : 'The code is valid.';
 }
 
   get canStart(): boolean {

@@ -117,3 +117,8 @@
   color: #514840;
   font-style: italic;
 }
+.sessionActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
