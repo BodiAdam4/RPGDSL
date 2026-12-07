@@ -39,7 +39,7 @@ public class GameService {
 
     private final GameNarrator gameNarrator;
 
-    private static final String CLARIFICATION_OUTPUT = "I could not determine the intended action. Please rephrase your request.";
+    private static final String CLARIFICATION_OUTPUT = "Sajnos ezt nem értettem. Kérlek, nézd meg a „Mit tehetek?” gombbal a rendelkezésre álló lehetőségeket, majd fogalmazd meg újra, mit szeretnél tenni!";
 
 
     public StartGameResult start(String source) {
