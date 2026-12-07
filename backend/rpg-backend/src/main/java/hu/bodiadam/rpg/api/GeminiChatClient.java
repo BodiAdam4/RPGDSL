@@ -21,8 +21,8 @@ public class GeminiChatClient {
     private final String model;
 
     public GeminiChatClient(
-            @Value("${GEMINI_API_KEY:}") String apiKey,
-            @Value("${game.narration.model:gemini-3.5-flash-lite}") String model ){
+            @Value("${game.narration.gemini.api-key}") String apiKey,
+            @Value("${game.narration.model}") String model){
         this.apiKey = apiKey;
         this.model = model;
     }
