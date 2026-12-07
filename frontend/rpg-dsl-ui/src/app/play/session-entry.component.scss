@@ -44,3 +44,12 @@
   color: var(--app-accent);
   overflow-wrap: anywhere;
 }
+.sessionList .btn.removeSession {
+  color: #8b3834;
+  border: 1px solid #c79792;
+  background: transparent;
+}
+
+.sessionList .btn.removeSession:hover {
+  background: #f7e8e5;
+}

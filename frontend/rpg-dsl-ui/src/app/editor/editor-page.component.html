@@ -3,8 +3,6 @@
   <section class="leftCol">
     <div class="panel">
       <header class="editorToolbar">
-        <h2>DSL Editor</h2>
-
         <div class="buttons">
           <button type="button" class="btn" (click)="validate()" [disabled]="validating || starting">Validate</button>
           <button type="button" class="btn primary" (click)="start()" [disabled]="!canStart">Start</button>
@@ -21,14 +19,14 @@
     </div>
 
     <div class="panel diagnosticsPanel">
-      <h3>Diagnosztika</h3>
+      <h3>Diagnostics</h3>
 
       <p class="diag" role="status">{{ validationStatus }}</p>
 
       <ul class="diag-list" *ngIf="diagnostics.length > 0">
         <li *ngFor="let d of diagnostics" [class]="severityClass(d)">
           ({{d.severity}}) line {{d.line}} col {{d.character}} — {{d.message}}
-          <button *ngIf="canJumpToDiagnostic(d)" type="button" (click)="jumpToDiagnostic(d)">Ugrás</button>
+          <button *ngIf="canJumpToDiagnostic(d)" type="button" (click)="jumpToDiagnostic(d)">Jump</button>
         </li>
       </ul>
     </div>

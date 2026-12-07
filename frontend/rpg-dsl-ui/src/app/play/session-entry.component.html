@@ -21,8 +21,10 @@
         <ul class="sessionList">
             @for (session of rememberedSessions.sessions(); track session.id) {
             <li>
-                <a [routerLink]="['/play', session.id]">{{ session.name || session.id }}</a>
-                <button type="button" (click)="rememberedSessions.remove(session.id)">
+                <button class="btn" type="button" [routerLink]="['/play', session.id]">
+                    {{ session.name || session.id }}
+                </button>
+                <button class="btn primary" type="button" (click)="rememberedSessions.remove(session.id)">
                     Eltávolítás
                 </button>
             </li>
@@ -32,5 +34,7 @@
         </ul>
     </section>
 
-    <a routerLink="/editor">Új játék indítása</a>
+    <button class="btn primary" type="button" routerLink="/editor">
+        Új játék indítása
+    </button>
 </div>
