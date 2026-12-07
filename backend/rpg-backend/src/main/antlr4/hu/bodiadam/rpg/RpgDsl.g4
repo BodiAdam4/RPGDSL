@@ -316,7 +316,7 @@ MOST        : 'most' ;
 
 // Literálok és Azonosítók
 BOOLEAN : 'true' | 'false' ;
-ID      : [a-zA-Z_][a-zA-Z0-9_]* ;
+ID      : [a-zA-Z_áéíóöőúüűÁÉÍÓÖŐÚÜŰ][a-zA-Z0-9_áéíóöőúüűÁÉÍÓÖŐÚÜŰ]* ;
 INT     : [0-9]+ ;
 STRING  : '"' (~["\\] | '\\' .)* '"' ;
 
