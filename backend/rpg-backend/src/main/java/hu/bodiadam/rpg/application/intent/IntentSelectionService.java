@@ -12,7 +12,7 @@ public class IntentSelectionService {
     private final IntentClassifier classifier;
     private final double threshold;
 
-    public IntentSelectionService(IntentClassifier classifier, @Value("${game.intent.confidence-threshold:0.75}") Double threshold) {
+    public IntentSelectionService(IntentClassifier classifier, @Value("${game.intent.confidence-threshold}") Double threshold) {
         if (classifier == null) throw new IllegalArgumentException("Classifier must not be null");
         if (threshold == null || !Double.isFinite(threshold) || threshold < 0.0 || threshold > 1.0) throw new IllegalArgumentException("Threshold must be finite and between 0 and 1");
         this.classifier = classifier;
