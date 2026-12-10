@@ -19,7 +19,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
-                .allowedOriginPatterns("http://localhost:4200", "https://*.up.railway.app", "https://adambodi.hu", "https://www.adambodi.hu")
+                .allowedOriginPatterns("http://localhost:4200", "https://*.up.railway.app", "https://adambodi.hu", "https://www.adambodi.hu", "https://*.adambodi.hu")
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*");
     }
