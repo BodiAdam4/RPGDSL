@@ -94,7 +94,14 @@ public class GameService {
             throw new IllegalStateException("Non-terminal scene has no available intents: " + scene.name());
         }
 
-        var selection = intentSelectionService.select(new IntentClassificationRequest(message, options));
+        var presentCharacterNames = scene.presentActors().stream()
+                .map(actorRef -> actorRef.name())
+                .toList();
+
+        var request = new IntentClassificationRequest(
+                message, options, presentCharacterNames);
+
+        var selection = intentSelectionService.select(request);
 
         if (selection.status() != IntentSelectionResult.Status.MATCHED) {
             return clarification(readSession(sessionId), TurnResult.Status.CLARIFICATION);

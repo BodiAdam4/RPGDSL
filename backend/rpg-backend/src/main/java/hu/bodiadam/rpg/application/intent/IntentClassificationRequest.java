@@ -3,10 +3,14 @@ package hu.bodiadam.rpg.application.intent;
 import java.util.HashSet;
 import java.util.List;
 
-public record IntentClassificationRequest(String message, List<IntentOption> allowedIntents) {
+public record IntentClassificationRequest(String message, List<IntentOption> allowedIntents, List<String> presentCharacterNames) {
 
     //We use this weird format so that it is unlikely to be used as an intent name by accident.
     public static final String NO_MATCH_TOKEN = "__NO_MATCH__";
+
+    public IntentClassificationRequest(String message, List<IntentOption> allowedIntents) {
+        this(message, allowedIntents, List.of());
+    }
 
     public IntentClassificationRequest {
         if (message == null || message.isBlank()) throw new IllegalArgumentException("Message must not be null or blank");
@@ -19,6 +23,7 @@ public record IntentClassificationRequest(String message, List<IntentOption> all
             if (!names.add(option.name())) throw new IllegalArgumentException("Duplicate allowed intent name: " + option.name());
         }
         allowedIntents = List.copyOf(allowedIntents);
+        presentCharacterNames = List.copyOf(presentCharacterNames);
     }
 
     public void validateClassification(IntentClassification classification) {

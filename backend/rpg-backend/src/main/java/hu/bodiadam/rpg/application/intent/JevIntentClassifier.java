@@ -39,9 +39,17 @@ public final class JevIntentClassifier implements IntentClassifier {
             throw new IntentClassifierException(UNAVAILABLE, "Jev supports at most 254 intents plus no match");
         }
 
+        var state = new LinkedHashMap<String, Object>();
+        state.put("message", request.message());
+
+        if (!request.presentCharacterNames().isEmpty()) {
+            state.put("scene", Map.of(
+                    "presentCharacters", request.presentCharacterNames()));
+        }
+
         var payload = Map.of(
                 "model", model,
-                "state", Map.of("message", request.message()),
+                "state", state,
                 "questions", Map.of(QUESTION, Map.of(
                         "type", "choice",
                         "instructions", "Which available RPG action does the player's message express? "
