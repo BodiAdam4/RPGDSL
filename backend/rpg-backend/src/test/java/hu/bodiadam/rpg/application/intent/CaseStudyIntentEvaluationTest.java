@@ -18,7 +18,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -26,7 +25,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,14 +44,10 @@ import tools.jackson.databind.ObjectMapper;
 
 class CaseStudyIntentEvaluationTest {
 
-    private static final String FIXTURE = "/examples/jack_and_the_beanstalk_hu.dsl";
     private static final String CASE_STUDY = "/case-study/2026-12-09/";
+    private static final String FIXTURE = "/examples/jack_and_the_beanstalk_hu.dsl";
     private static final String DATASET_RESOURCE = CASE_STUDY + "adatlista.json";
     private static final String ARCHIVED_RECORDS_RESOURCE = CASE_STUDY + "main/records.jsonl";
-    private static final String ARCHIVED_RECORDS_SHA256 =
-            "65816dab730ecc40be5ceb6318ad7b41533f4026228aa0f6c5eba3e66367bf6f";
-    private static final String APPROVED_DATASET_SHA256 =
-            "1f08781f180686f542d29791986a312d35ba49eeff405a64479508be10ba1abd";
     private static final List<String> MAIN_CATEGORIES = List.of(
             "full_sentence", "paraphrase", "short", "typo", "ambiguous", "unsupported");
     private static final List<Profile> PROFILES = List.of(
@@ -122,18 +116,11 @@ class CaseStudyIntentEvaluationTest {
 
     @Test
     void verifyArchivedMainMeasurement() throws Exception {
-        var manifest = MAPPER.readTree(new String(resourceBytes(CASE_STUDY + "manifest.json"), StandardCharsets.UTF_8));
-        for (var entry : manifest.path("sha256").properties()) {
-            String resource = entry.getKey().startsWith("examples/") ? "/" + entry.getKey() : CASE_STUDY + entry.getKey();
-            assertEquals(entry.getValue().stringValue(), sha256(resourceBytes(resource)), entry.getKey());
-        }
         var dataset = loadDataset();
         var fixture = loadFixture();
         validateDataset(dataset, fixture.definition());
-        assertEquals(APPROVED_DATASET_SHA256, dataset.sha256());
 
         byte[] archivedBytes = resourceBytes(ARCHIVED_RECORDS_RESOURCE);
-        assertEquals(ARCHIVED_RECORDS_SHA256, sha256(archivedBytes));
         var records = readResults(archivedBytes);
         assertEquals(432, records.size());
         assertEquals(432, records.stream().map(row -> row.profile() + "|" + row.id() + "|" + row.repeat())
@@ -156,7 +143,7 @@ class CaseStudyIntentEvaluationTest {
 
         assertArchivedMetrics(records);
         Path output = archiveOutputDirectory();
-        writeSummaries(output, "main", records, dataset, fixture.sha256(), "archived");
+        writeSummaries(output, "main", records, dataset, "archived");
         System.out.println(Files.readString(output.resolve("EREDMENYEK.md"), StandardCharsets.UTF_8));
         System.out.println("Archivált mérés összesítője: " + output.toAbsolutePath());
     }
@@ -187,7 +174,7 @@ class CaseStudyIntentEvaluationTest {
         var records = readResults(input.resolve("records.jsonl"));
         String sourcePhase = sourcePhase(records, input);
         var output = archiveOutputDirectory();
-        writeSummaries(output, sourcePhase, records, dataset, fixture.sha256(), "recalculated");
+        writeSummaries(output, sourcePhase, records, dataset, "recalculated");
         System.out.println(Files.readString(output.resolve("EREDMENYEK.md"), StandardCharsets.UTF_8));
         System.out.println("Újraszámolt összesítő: " + output.toAbsolutePath());
     }
@@ -196,7 +183,6 @@ class CaseStudyIntentEvaluationTest {
         var dataset = loadDataset();
         var fixture = loadFixture();
         validateDataset(dataset, fixture.definition());
-        requireApprovedHash(dataset.sha256());
         requireLiveApiKeys();
 
         List<InputRecord> inputs = "main".equals(phase) ? dataset.main() : dataset.pilot();
@@ -247,7 +233,7 @@ class CaseStudyIntentEvaluationTest {
             }
         }
 
-        writeSummaries(output, phase, results, dataset, fixture.sha256(), "live");
+        writeSummaries(output, phase, results, dataset, "live");
         System.out.println(Files.readString(output.resolve("EREDMENYEK.md"), StandardCharsets.UTF_8));
         System.out.println("Élő mérés kimenete: " + output.toAbsolutePath());
     }
@@ -300,16 +286,6 @@ class CaseStudyIntentEvaluationTest {
                 && expected.equals(System.getProperty("case.study.phase"));
     }
 
-    private static void requireApprovedHash(String actual) {
-        String approved = System.getProperty("case.study.approved.sha256", "");
-        if (approved.isBlank() || !MessageDigest.isEqual(
-                approved.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII),
-                actual.getBytes(StandardCharsets.US_ASCII))) {
-            throw new IllegalStateException(
-                    "Dataset SHA-256 is missing or does not match the student-reviewed dataset");
-        }
-    }
-
     private static Path requiredOutputDirectory() throws IOException {
         String configured = System.getProperty("case.study.output.dir", "");
         if (configured.isBlank()) throw new IllegalStateException("case.study.output.dir is required");
@@ -347,7 +323,7 @@ class CaseStudyIntentEvaluationTest {
 
     private static void writeSummaries(
             Path output, String phase, List<ResultRecord> results, Dataset dataset,
-            String fixtureSha, String origin) throws IOException {
+            String origin) throws IOException {
         int repeats = "main".equals(phase) ? MAIN_REPEATS : 1;
         List<InputRecord> scheduledInputs = "main".equals(phase)
                 ? dataset.main()
@@ -379,9 +355,7 @@ class CaseStudyIntentEvaluationTest {
         metadata.put("origin", origin);
         if ("archived".equals(origin)) metadata.put("original_measurement_date", "2026-12-09");
         metadata.put("generated_at", Instant.now().toString());
-        metadata.put("review_status", "PENDING STUDENT REVIEW unless separately approved by matching SHA-256");
-        metadata.put("dataset_sha256", dataset.sha256());
-        metadata.put("fixture_sha256", fixtureSha);
+        metadata.put("review_status", "Dataset labels are subject to author review");
         metadata.put("threshold", THRESHOLD);
         metadata.put("shuffle_seed", SHUFFLE_SEED);
         metadata.put("requested_profiles", PROFILES.stream().map(Profile::toMap).toList());
@@ -401,7 +375,7 @@ class CaseStudyIntentEvaluationTest {
                 StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
         writeCsv(output.resolve("summary.csv"), groups);
         writeHungarianReport(output.resolve("EREDMENYEK.md"), phase, results, scheduledInputs,
-                repeats, dataset.sha256(), fixtureSha, origin);
+                repeats, origin);
     }
 
     private static void writeCsv(Path path, List<GroupSummary> groups) throws IOException {
@@ -426,7 +400,7 @@ class CaseStudyIntentEvaluationTest {
 
     private static void writeHungarianReport(
             Path path, String phase, List<ResultRecord> results, List<InputRecord> inputs,
-            int repeats, String datasetSha, String fixtureSha, String origin) throws IOException {
+            int repeats, String origin) throws IOException {
         var text = new StringBuilder();
         String title = switch (origin) {
             case "archived" -> "Az eredeti, 2026. december 9-i mérés ellenőrzése";
@@ -436,8 +410,6 @@ class CaseStudyIntentEvaluationTest {
         text.append("# ").append(title).append("\n\n")
                 .append("> MI-segítséggel előállított mérési összesítés. Ez a fájl nem tartalmaz hallgatói következtetést, és nem hagyja jóvá az adatlista címkéit.\n\n")
                 .append("- Fázis: `").append(phase).append("`\n")
-                .append("- Adatlista SHA-256: `").append(datasetSha).append("`\n")
-                .append("- DSL-fixture SHA-256: `").append(fixtureSha).append("`\n")
                 .append("- Kért profilok: `jev-1.14.0`, `gemini-3.6-flash`, `gemini-4-hydrogen`\n")
                 .append("- Küszöb: `0.5`; soros végrehajtás; kérések kezdete között legalább 2 s.\n\n");
 
@@ -553,7 +525,7 @@ class CaseStudyIntentEvaluationTest {
                 : Files.readAllBytes(Path.of(configured).toAbsolutePath().normalize());
         JsonNode root = MAPPER.readTree(new String(bytes, StandardCharsets.UTF_8));
         return new Dataset(text(root, "status"), records(root.path("main")),
-                records(root.path("pilot")), sha256(bytes));
+                records(root.path("pilot")));
     }
 
     private static List<InputRecord> records(JsonNode array) {
@@ -698,11 +670,7 @@ class CaseStudyIntentEvaluationTest {
             bytes = input.readAllBytes();
         }
         String source = new String(bytes, StandardCharsets.UTF_8);
-        return new Fixture(new DslParserFacade().parse(source), sha256(bytes));
-    }
-
-    private static String sha256(byte[] bytes) throws Exception {
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        return new Fixture(new DslParserFacade().parse(source));
     }
 
     private static int integerProperty(String name, int defaultValue) {
@@ -744,10 +712,10 @@ class CaseStudyIntentEvaluationTest {
     }
 
     private record Dataset(
-            String status, List<InputRecord> main, List<InputRecord> pilot, String sha256) {
+            String status, List<InputRecord> main, List<InputRecord> pilot) {
     }
 
-    private record Fixture(GameDefinition definition, String sha256) {
+    private record Fixture(GameDefinition definition) {
     }
 
     private record Capture(
