@@ -1,5 +1,14 @@
 # RPGDSL
 
+Az alkalmazás telepített változata kipróbálható: **[adambodi.hu](https://adambodi.hu)**.
+
+A telepített változat modellbeállításai:
+
+```dotenv
+GEMINI_INTENT_MODEL="gemini-3.5-flash-lite"
+GEMINI_NARRATION_MODEL="gemini-3.5-flash-lite"
+```
+
 Szöveges kalandjátékok leírására, szerkesztésére és futtatására szolgáló alkalmazás, Angular frontenddel és Spring Boot backenddel.
 
 ## Előfeltételek
