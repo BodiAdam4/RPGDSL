@@ -1,0 +1,10 @@
+{
+  "status": "student_approved",
+  "approved_at_utc": "2026-12-09T03:39:36.248105+00:00",
+  "approved_dataset_sha256": "1f08781f180686f542d29791986a312d35ba49eeff405a64479508be10ba1abd",
+  "basis": "Explicit user reply: A lista és az elvárt intentek megfelelőek",
+  "scope": "24 HU/EN main pairs and 3 distinct pilot pairs; wording and gold labels reviewed",
+  "main_records": 48,
+  "pilot_records": 6,
+  "scheduled_main_calls": 432
+}
