@@ -1,0 +1,14 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Esettanulmány – archivált mérés ellenőrzése" type="JUnit" factoryName="JUnit">
+    <module name="rpg-backend" />
+    <option name="TEST_OBJECT" value="method" />
+    <option name="PACKAGE_NAME" value="hu.bodiadam.rpg.application.intent" />
+    <option name="MAIN_CLASS_NAME" value="hu.bodiadam.rpg.application.intent.CaseStudyIntentEvaluationTest" />
+    <option name="METHOD_NAME" value="verifyArchivedMainMeasurement" />
+    <option name="WORKING_DIRECTORY" value="$MODULE_WORKING_DIR$" />
+    <method v="2">
+      <option name="Maven.BeforeRunTask" enabled="true" file="$PROJECT_DIR$/pom.xml" goal="test-compile" />
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
