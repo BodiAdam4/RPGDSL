@@ -5,7 +5,7 @@
     <option name="PACKAGE_NAME" value="hu.bodiadam.rpg.application.intent" />
     <option name="MAIN_CLASS_NAME" value="hu.bodiadam.rpg.application.intent.CaseStudyIntentEvaluationTest" />
     <option name="METHOD_NAME" value="mainMeasurement" />
-    <option name="VM_PARAMETERS" value="-Dcase.study.phase=main -Dcase.study.approved.sha256=1f08781f180686f542d29791986a312d35ba49eeff405a64479508be10ba1abd" />
+    <option name="VM_PARAMETERS" value="-Dcase.study.phase=main" />
     <envs>
       <env name="RUN_CASE_STUDY_MEASUREMENT" value="true" />
     </envs>
